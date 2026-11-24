@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agente Perry</title>
+  <style>
+    :root { --fondo: #f6f7f9; --tarjeta: #fff; --texto: #1d2330; --suave: #5b6475;
+            --borde: #dde1e8; --acento: #0f766e; --peligro: #b42318; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--fondo); color: var(--texto); }
+    header, main, footer { max-width: 960px; margin: 0 auto; padding: 16px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    h2 { margin-top: 0; font-size: 1.1rem; }
+    section { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px;
+              padding: 16px; margin-bottom: 16px; }
+    .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 12px; }
+    label { display: flex; flex-direction: column; font-size: .85rem; color: var(--suave); gap: 4px; }
+    input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--borde); border-radius: 6px; }
+    button { background: var(--acento); color: #fff; border: none; cursor: pointer; }
+    button.secundario { background: #fff; color: var(--acento); border: 1px solid var(--acento); }
+    button.peligro { background: #fff; color: var(--peligro); border: 1px solid var(--peligro); }
+    .tabla { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--borde); }
+    td.num, th.num { text-align: right; }
+    .aviso { font-size: .85rem; color: var(--suave); }
+    .error { color: var(--peligro); }
+    .oculto { display: none; }
+    footer { font-size: .8rem; color: var(--suave); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Agente Perry · copiloto de compras</h1>
+    <div>
+      <span id="usuario" class="aviso"></span>
+      <button id="btn-salir" class="secundario oculto">Salir</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. Ventas: datos reales, se ven sin login -->
+    <section>
+      <h2>Ventas semanales (datos reales)</h2>
+      <div class="fila">
+        <label>Producto
+          <select id="filtro-producto"><option value="">Todos</option></select>
+        </label>
+        <label>Desde <input type="date" id="filtro-desde" value="2009-12-07"></label>
+        <label>Hasta <input type="date" id="filtro-hasta" value="2011-11-28"></label>
+        <button id="btn-filtrar">Filtrar</button>
+      </div>
+      <p id="ventas-info" class="aviso"></p>
+      <div class="tabla">
+        <table>
+          <thead><tr><th>Semana</th><th>Código</th><th>Producto</th><th class="num">Unidades</th></tr></thead>
+          <tbody id="ventas-cuerpo"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 2. Entrar / registrarse: solo se ve sin sesión -->
+    <section id="caja-login">
+      <h2>Entrar o registrarse</h2>
+      <div class="fila">
+        <label>Email <input type="email" id="email" autocomplete="email"></label>
+        <label>Contraseña <input type="password" id="password" autocomplete="current-password"></label>
+        <button id="btn-entrar">Entrar</button>
+        <button id="btn-registrar" class="secundario">Registrarse</button>
+      </div>
+      <p id="login-msg" class="aviso"></p>
+    </section>
+
+    <!-- 3. Mi inventario: solo se ve con sesión; cada usuario ve solo lo suyo (RLS) -->
+    <section id="caja-inventario" class="oculto">
+      <h2>Mi inventario</h2>
+      <form id="form-inventario" class="fila">
+        <label>Producto <select id="inv-producto" required></select></label>
+        <label>Stock actual <input type="number" id="inv-stock" min="0" step="1" required></label>
+        <label>Plazo (semanas) <input type="number" id="inv-plazo" min="1" step="1" required></label>
+        <label>Coste pedido (£) <input type="number" id="inv-coste-pedido" min="0" step="0.01" required></label>
+        <label>Coste almacén (£/ud/sem) <input type="number" id="inv-coste-almacen" min="0" step="0.0001" required></label>
+        <label><span><input type="checkbox" id="inv-ejemplo" checked> Valores de ejemplo</span></label>
+        <button type="submit">Guardar</button>
+      </form>
+      <p id="inv-msg" class="aviso"></p>
+      <div class="tabla">
+        <table>
+          <thead><tr><th>Código</th><th>Producto</th><th class="num">Stock</th><th class="num">Plazo</th>
+            <th class="num">Coste pedido</th><th class="num">Coste almacén</th><th>Ejemplo</th><th></th></tr></thead>
+          <tbody id="inv-cuerpo"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Datos: <a href="https://archive.ics.uci.edu/dataset/502/online+retail+ii">Online Retail II</a>
+    (Daqing Chen, UCI Machine Learning Repository), licencia
+    <a href="https://creativecommons.org/licenses/by/4.0/deed.es">CC BY 4.0</a>.
+    Ventas semanales de 20 productos, sin datos de clientes. Stock, plazos y costes marcados como
+    "ejemplo" no son reales.
+  </footer>
+
+  <script type="module">
+    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+    // URL del proyecto y clave PUBLICABLE: se pueden publicar, los datos los protege la RLS.
+    // Nunca poner aquí una clave secreta (sb_secret_... o service_role).
+    const SUPABASE_URL = 'https://qmdhgytdlrrnizolpuyz.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_3NYKbhcC50W55sPcz4RwHg_SLw1SelH';
+    const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const $ = (id) => document.getElementById(id);
+    let sesion = null;          // la sesión del usuario (null si no ha entrado)
+    let nombres = {};           // stock_code -> descripción
+
+    // Crea una celda con texto (nunca HTML: así nadie puede colar código en la página).
+    function celda(fila, texto, clase) {
+      const td = document.createElement('td');
+      td.textContent = texto;
+      if (clase) td.className = clase;
+      fila.appendChild(td);
+      return td;
+    }
+
+    // ---------- 1. Ventas ----------
+
+    // Los 20 productos: cada uno tiene fila en todas las semanas, así que basta la primera.
+    async function cargarProductos() {
+      const { data, error } = await supabase
+        .from('ventas_semanales')
+        .select('stock_code, descripcion')
+        .eq('semana', '2009-12-07')
+        .order('stock_code');
+      if (error) { $('ventas-info').textContent = 'Error: ' + error.message; return; }
+      for (const p of data) {
+        nombres[p.stock_code] = p.descripcion;
+        for (const id of ['filtro-producto', 'inv-producto']) {
+          const op = document.createElement('option');
+          op.value = p.stock_code;
+          op.textContent = `${p.stock_code} · ${p.descripcion}`;
+          $(id).appendChild(op);
+        }
+      }
+    }
+
+    async function cargarVentas() {
+      let consulta = supabase
+        .from('ventas_semanales')
+        .select('stock_code, descripcion, semana, unidades')
+        .order('semana', { ascending: false })
+        .order('stock_code')
+        .limit(50);
+      const producto = $('filtro-producto').value;
+      if (producto) consulta = consulta.eq('stock_code', producto);
+      if ($('filtro-desde').value) consulta = consulta.gte('semana', $('filtro-desde').value);
+      if ($('filtro-hasta').value) consulta = consulta.lte('semana', $('filtro-hasta').value);
+
+      const { data, error } = await consulta;
+      const cuerpo = $('ventas-cuerpo');
+      cuerpo.replaceChildren();
+      if (error) { $('ventas-info').textContent = 'Error: ' + error.message; return; }
+      $('ventas-info').textContent = `${data.length} filas (máximo 50), de la semana más reciente a la más antigua.`;
+      for (const v of data) {
+        const tr = document.createElement('tr');
+        celda(tr, v.semana);
+        celda(tr, v.stock_code);
+        celda(tr, v.descripcion);
+        celda(tr, v.unidades.toLocaleString('es-ES'), 'num');
+        cuerpo.appendChild(tr);
+      }
+    }
+
+    // ---------- 2. Login ----------
+
+    async function entrar() {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: $('email').value, password: $('password').value });
+      $('login-msg').textContent = error ? 'Error: ' + error.message : '';
+    }
+
+    async function registrar() {
+      const { error } = await supabase.auth.signUp({
+        email: $('email').value, password: $('password').value });
+      $('login-msg').textContent = error ? 'Error: ' + error.message : 'Cuenta creada.';
+    }
+
+    // Se ejecuta al cargar la página y cada vez que alguien entra o sale.
+    function pintarSesion(nuevaSesion) {
+      sesion = nuevaSesion;
+      const dentro = !!sesion;
+      $('usuario').textContent = dentro ? sesion.user.email : '';
+      $('btn-salir').classList.toggle('oculto', !dentro);
+      $('caja-login').classList.toggle('oculto', dentro);
+      $('caja-inventario').classList.toggle('oculto', !dentro);
+      if (dentro) cargarInventario();
+      else $('inv-cuerpo').replaceChildren();
+    }
+
+    // ---------- 3. Mi inventario ----------
+
+    // No hace falta filtrar por usuario: la RLS solo devuelve las filas del usuario con sesión.
+    async function cargarInventario() {
+      const { data, error } = await supabase
+        .from('inventario')
+        .select('id, stock_code, stock_actual, plazo_entrega_semanas, coste_pedido, coste_almacen_unidad_semana, es_ejemplo')
+        .order('stock_code');
+      const cuerpo = $('inv-cuerpo');
+      cuerpo.replaceChildren();
+      if (error) { $('inv-msg').textContent = 'Error: ' + error.message; return; }
+      if (data.length === 0) $('inv-msg').textContent = 'Todavía no tienes productos en tu inventario.';
+      for (const fila of data) {
+        const tr = document.createElement('tr');
+        celda(tr, fila.stock_code);
+        celda(tr, nombres[fila.stock_code] || '');
+        celda(tr, fila.stock_actual, 'num');
+        celda(tr, fila.plazo_entrega_semanas, 'num');
+        celda(tr, fila.coste_pedido, 'num');
+        celda(tr, fila.coste_almacen_unidad_semana, 'num');
+        celda(tr, fila.es_ejemplo ? 'Sí' : 'No');
+        const acciones = celda(tr, '');
+        const editar = document.createElement('button');
+        editar.textContent = 'Editar';
+        editar.className = 'secundario';
+        editar.onclick = () => rellenarFormulario(fila);
+        const borrar = document.createElement('button');
+        borrar.textContent = 'Borrar';
+        borrar.className = 'peligro';
+        borrar.onclick = () => borrarFila(fila.id);
+        acciones.append(editar, ' ', borrar);
+        cuerpo.appendChild(tr);
+      }
+    }
+
+    function rellenarFormulario(fila) {
+      $('inv-producto').value = fila.stock_code;
+      $('inv-stock').value = fila.stock_actual;
+      $('inv-plazo').value = fila.plazo_entrega_semanas;
+      $('inv-coste-pedido').value = fila.coste_pedido;
+      $('inv-coste-almacen').value = fila.coste_almacen_unidad_semana;
+      $('inv-ejemplo').checked = fila.es_ejemplo;
+    }
+
+    // upsert: si el producto ya está en mi inventario lo actualiza; si no, lo crea
+    // (la tabla tiene unique (user_id, stock_code)).
+    async function guardar(evento) {
+      evento.preventDefault();
+      const { error } = await supabase.from('inventario').upsert({
+        user_id: sesion.user.id,
+        stock_code: $('inv-producto').value,
+        stock_actual: Number($('inv-stock').value),
+        plazo_entrega_semanas: Number($('inv-plazo').value),
+        coste_pedido: Number($('inv-coste-pedido').value),
+        coste_almacen_unidad_semana: Number($('inv-coste-almacen').value),
+        es_ejemplo: $('inv-ejemplo').checked,
+      }, { onConflict: 'user_id,stock_code' });
+      $('inv-msg').textContent = error ? 'Error: ' + error.message : 'Guardado.';
+      if (!error) cargarInventario();
+    }
+
+    async function borrarFila(id) {
+      if (!confirm('¿Borrar este producto de tu inventario?')) return;
+      const { error } = await supabase.from('inventario').delete().eq('id', id);
+      $('inv-msg').textContent = error ? 'Error: ' + error.message : 'Borrado.';
+      if (!error) cargarInventario();
+    }
+
+    // ---------- Arranque ----------
+
+    $('btn-filtrar').onclick = cargarVentas;
+    $('btn-entrar').onclick = entrar;
+    $('btn-registrar').onclick = registrar;
+    $('btn-salir').onclick = () => supabase.auth.signOut();
+    $('form-inventario').onsubmit = guardar;
+
+    await cargarProductos();
+    await cargarVentas();
+    const { data } = await supabase.auth.getSession();
+    pintarSesion(data.session);
+    supabase.auth.onAuthStateChange((_evento, nuevaSesion) => pintarSesion(nuevaSesion));
+  </script>
+</body>
+</html>
