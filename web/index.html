@@ -4,21 +4,35 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agente Perry</title>
+  <!-- PapaParse: lee archivos CSV en el navegador (detecta coma o punto y coma). -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <!-- Chart.js: gráficos. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <!-- Tipografía Inter (Google Fonts). -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    :root { --fondo: #f6f7f9; --tarjeta: #fff; --texto: #1d2330; --suave: #5b6475;
-            --borde: #dde1e8; --acento: #0f766e; --peligro: #b42318; }
+    /* Paleta: verde azulado (acento) y azul marino (texto y fondos oscuros). */
+    :root { --fondo: #f5f8fa; --tarjeta: #fff; --texto: #0b1f33; --suave: #5b6b7d;
+            --borde: #e2e8ee; --acento: #0f766e; --acento-claro: #14b8a6; --marino: #0b1f33;
+            --peligro: #b42318; --ok: #067647;
+            --rojo: #d92d20; --naranja: #f79009; --verde: #12b76a; --gris: #98a2b3;
+            --sombra: 0 10px 30px rgba(11, 31, 51, .08); }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, sans-serif; background: var(--fondo); color: var(--texto); }
-    header, main, footer { max-width: 960px; margin: 0 auto; padding: 16px; }
-    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; font-family: 'Inter', system-ui, sans-serif; background: var(--fondo); color: var(--texto); }
+    main, footer { max-width: 1100px; margin: 0 auto; padding: 16px; }
     h1 { margin: 0; font-size: 1.4rem; }
     h2 { margin-top: 0; font-size: 1.1rem; }
+    h3 { font-size: 1rem; margin: 16px 0 8px; }
     section { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px;
               padding: 16px; margin-bottom: 16px; }
     .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 12px; }
     label { display: flex; flex-direction: column; font-size: .85rem; color: var(--suave); gap: 4px; }
     input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--borde); border-radius: 6px; }
     button { background: var(--acento); color: #fff; border: none; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
     button.secundario { background: #fff; color: var(--acento); border: 1px solid var(--acento); }
     button.peligro { background: #fff; color: var(--peligro); border: 1px solid var(--peligro); }
     .tabla { overflow-x: auto; }
@@ -27,81 +41,433 @@
     td.num, th.num { text-align: right; }
     .aviso { font-size: .85rem; color: var(--suave); }
     .error { color: var(--peligro); }
-    .oculto { display: none; }
+    .bien { color: var(--ok); }
+    .oculto { display: none !important; }
+    .pasos { border-left: 3px solid var(--borde); padding-left: 12px; }
     footer { font-size: .8rem; color: var(--suave); }
+
+    /* Pestañas */
+    nav { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+    nav button { background: #fff; color: var(--texto); border: 1px solid var(--borde); }
+    nav button.activa { background: var(--acento); color: #fff; border-color: var(--acento); }
+
+    /* Panel */
+    .resumen { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .contador { flex: 1; min-width: 140px; border-radius: 10px; padding: 12px; background: var(--fondo); }
+    .contador b { display: block; font-size: 1.6rem; }
+    .tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+    .tarjeta { border: 1px solid var(--borde); border-left: 6px solid var(--gris); border-radius: 10px;
+               padding: 12px; cursor: pointer; background: #fff; }
+    .tarjeta:hover { box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+    .tarjeta.rojo { border-left-color: var(--rojo); }
+    .tarjeta.naranja { border-left-color: var(--naranja); }
+    .tarjeta.verde { border-left-color: var(--verde); }
+    .tarjeta h4 { margin: 0 0 4px; font-size: .95rem; }
+    .tarjeta .desc { font-size: .8rem; color: var(--suave); margin-bottom: 8px; min-height: 2em; }
+    .tarjeta dl { display: grid; grid-template-columns: auto auto; gap: 2px 8px; margin: 0; font-size: .85rem; }
+    .tarjeta dt { color: var(--suave); }
+    .tarjeta dd { margin: 0; text-align: right; font-weight: 600; }
+    .estado { display: inline-block; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 99px;
+              color: #fff; background: var(--gris); margin-bottom: 6px; }
+    .estado.rojo { background: var(--rojo); } .estado.naranja { background: var(--naranja); }
+    .estado.verde { background: var(--verde); }
+
+    /* Calendario */
+    .calendario { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .semana { border: 1px solid var(--borde); border-radius: 8px; padding: 8px; min-height: 80px; font-size: .85rem; }
+    .semana .titulo { font-weight: 700; margin-bottom: 4px; }
+    .semana .pedido { border-radius: 4px; padding: 2px 6px; margin-top: 4px; background: #fef0c7; }
+    .semana .pedido.rojo { background: #fee4e2; }
+    .semana.vacia { color: var(--suave); }
+    .grafico { position: relative; height: 320px; }
+
+    /* ===== Cabecera fija ===== */
+    .barra { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.85);
+             backdrop-filter: blur(10px); border-bottom: 1px solid var(--borde); }
+    .barra-dentro { max-width: 1100px; margin: 0 auto; padding: 12px 16px; display: flex;
+                    align-items: center; justify-content: space-between; gap: 12px; }
+    .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.1rem;
+            color: var(--marino); text-decoration: none; cursor: pointer; }
+    .enlaces { display: flex; gap: 20px; }
+    .enlaces a { color: var(--suave); text-decoration: none; font-weight: 500; font-size: .95rem; }
+    .enlaces a:hover { color: var(--acento); }
+    .acciones { display: flex; align-items: center; gap: 8px; }
+    .acciones #usuario { font-size: .85rem; color: var(--suave); }
+    button.grande { padding: 12px 22px; font-size: 1rem; font-weight: 600; border-radius: 10px; }
+    button.cta { background: linear-gradient(135deg, var(--acento), var(--acento-claro)); color: #fff;
+                 box-shadow: 0 8px 20px rgba(15,118,110,.30); transition: transform .15s, box-shadow .15s; }
+    button.cta:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(15,118,110,.38); }
+    @media (max-width: 720px) { .enlaces, .acciones #usuario { display: none; } }
+
+    /* ===== Portada ===== */
+    .hero { position: relative; overflow: hidden; padding: 64px 16px 48px;
+            background: radial-gradient(1200px 500px at 85% -10%, rgba(20,184,166,.18), transparent 60%),
+                        radial-gradient(900px 400px at -10% 10%, rgba(11,31,51,.08), transparent 60%); }
+    .hero-dentro { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: 1.05fr 1fr;
+                   gap: 40px; align-items: center; }
+    @media (max-width: 900px) { .hero-dentro { grid-template-columns: 1fr; } }
+    .etiqueta { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px;
+                background: rgba(15,118,110,.10); color: var(--acento); font-weight: 600; font-size: .85rem; }
+    .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--acento-claro);
+             box-shadow: 0 0 0 0 rgba(20,184,166,.6); animation: latido 1.8s infinite; }
+    @keyframes latido { 70% { box-shadow: 0 0 0 10px rgba(20,184,166,0); } 100% { box-shadow: 0 0 0 0 rgba(20,184,166,0); } }
+    .hero h1 { font-size: clamp(2.1rem, 4.5vw, 3.4rem); line-height: 1.08; letter-spacing: -.03em;
+               margin: 18px 0 16px; font-weight: 800; }
+    .hero h1 .resalte { background: linear-gradient(135deg, var(--acento), var(--acento-claro));
+                        -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero p.sub { font-size: 1.12rem; line-height: 1.6; color: var(--suave); max-width: 540px; margin: 0 0 28px; }
+    .hero-botones { display: flex; gap: 12px; flex-wrap: wrap; }
+    .hero-cifras { display: flex; gap: 28px; margin-top: 32px; flex-wrap: wrap; }
+    .hero-cifras b { display: block; font-size: 1.6rem; font-weight: 800; color: var(--marino); }
+    .hero-cifras span { font-size: .85rem; color: var(--suave); }
+    .vitrina { position: relative; background: #fff; border: 1px solid var(--borde); border-radius: 18px;
+               box-shadow: var(--sombra); padding: 20px; }
+    .vitrina-cab { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .vitrina-cab b { font-size: .95rem; }
+    .vivo { font-size: .75rem; font-weight: 700; color: var(--ok); display: flex; align-items: center; gap: 6px; }
+    .vitrina .grafico { height: 260px; }
+    .flotante { position: absolute; left: -24px; bottom: -22px; background: var(--marino); color: #fff;
+                border-radius: 14px; padding: 12px 16px; box-shadow: var(--sombra); font-size: .85rem; max-width: 260px; }
+    .flotante b { color: var(--acento-claro); font-size: 1.1rem; }
+    @media (max-width: 900px) { .flotante { position: static; margin-top: 12px; max-width: none; } }
+
+    .bloque { max-width: 1100px; margin: 0 auto; padding: 72px 16px 24px; }
+    .bloque h2.titular { font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -.02em; text-align: center; margin: 0 0 10px; }
+    .bloque p.intro { text-align: center; color: var(--suave); max-width: 620px; margin: 0 auto 40px; line-height: 1.6; }
+    .rejilla3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+    .caja { background: #fff; border: 1px solid var(--borde); border-radius: 16px; padding: 24px;
+            box-shadow: 0 1px 2px rgba(11,31,51,.04); transition: transform .2s, box-shadow .2s; }
+    .caja:hover { transform: translateY(-4px); box-shadow: var(--sombra); }
+    .caja h3 { margin: 14px 0 8px; font-size: 1.1rem; }
+    .caja p { margin: 0; color: var(--suave); line-height: 1.55; font-size: .95rem; }
+    .icono { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+             background: rgba(15,118,110,.10); color: var(--acento); }
+    .numero-paso { font-weight: 800; color: var(--acento-claro); font-size: .85rem; letter-spacing: .08em; }
+    .semaforo-demo { display: flex; gap: 6px; margin-top: 14px; }
+    .semaforo-demo span { font-size: .75rem; font-weight: 700; color: #fff; padding: 3px 9px; border-radius: 99px; }
+
+    .franja { margin: 72px 0 0; background: var(--marino); color: #fff; }
+    .franja-dentro { max-width: 1100px; margin: 0 auto; padding: 56px 16px; display: flex;
+                     justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
+    .franja h2 { margin: 0 0 8px; font-size: clamp(1.4rem, 2.6vw, 1.9rem); }
+    .franja p { margin: 0; color: #b9c7d6; }
+
+    /* Aparición suave al hacer scroll */
+    .aparece { opacity: 0; transform: translateY(18px); transition: opacity .6s ease, transform .6s ease; }
+    .aparece.visible { opacity: 1; transform: none; }
+    @media (prefers-reduced-motion: reduce) { .aparece { opacity: 1; transform: none; transition: none; } }
+
+    /* ===== Ventana de login ===== */
+    .modal { position: fixed; inset: 0; z-index: 50; background: rgba(11,31,51,.55); backdrop-filter: blur(4px);
+             display: grid; place-items: center; padding: 16px; }
+    .modal-caja { width: 100%; max-width: 420px; background: #fff; border-radius: 18px; padding: 28px;
+                  box-shadow: 0 30px 60px rgba(0,0,0,.25); position: relative; border: none; margin: 0; }
+    .modal-caja h2 { font-size: 1.4rem; margin-bottom: 6px; }
+    .modal-caja label { margin-bottom: 12px; }
+    .modal-caja input { padding: 10px 12px; }
+    .modal-caja .botones { display: flex; gap: 8px; margin-top: 8px; }
+    .modal-caja .botones button { flex: 1; padding: 10px; font-weight: 600; }
+    .cerrar { position: absolute; top: 12px; right: 12px; background: transparent; color: var(--suave);
+              font-size: 1.4rem; padding: 4px 10px; }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Agente Perry · copiloto de compras</h1>
-    <div>
-      <span id="usuario" class="aviso"></span>
-      <button id="btn-salir" class="secundario oculto">Salir</button>
+  <!-- ===================== CABECERA ===================== -->
+  <header class="barra">
+    <div class="barra-dentro">
+      <a class="logo" id="logo" title="Inicio">
+        <!-- Logo propio: un radar (vigila el stock). Sin relación con ningún personaje. -->
+        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+          <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#0f766e"/><stop offset="1" stop-color="#14b8a6"/></linearGradient></defs>
+          <rect width="34" height="34" rx="9" fill="url(#g)"/>
+          <circle cx="17" cy="17" r="10" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.6"/>
+          <circle cx="17" cy="17" r="5" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.6"/>
+          <path d="M17 17 L25 10" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="23" cy="20.5" r="2" fill="#fff"/>
+        </svg>
+        Agente Perry
+      </a>
+      <div class="enlaces">
+        <a href="#como">Cómo funciona</a>
+        <a href="#beneficios">Beneficios</a>
+      </div>
+      <div class="acciones">
+        <span id="usuario"></span>
+        <button id="btn-salir" class="secundario oculto">Salir</button>
+        <button id="btn-principal" class="cta">Entrar</button>
+      </div>
     </div>
   </header>
 
-  <main>
-    <!-- 1. Ventas: datos reales, se ven sin login -->
-    <section>
-      <h2>Ventas semanales (datos reales)</h2>
-      <div class="fila">
-        <label>Producto
-          <select id="filtro-producto"><option value="">Todos</option></select>
-        </label>
-        <label>Desde <input type="date" id="filtro-desde" value="2009-12-07"></label>
-        <label>Hasta <input type="date" id="filtro-hasta" value="2011-11-28"></label>
-        <button id="btn-filtrar">Filtrar</button>
+  <!-- ===================== PORTADA (sin login) ===================== -->
+  <div id="inicio">
+    <div class="hero">
+      <div class="hero-dentro">
+        <div class="aparece">
+          <span class="etiqueta"><span class="punto"></span> Copiloto de compras con IA para pymes</span>
+          <h1>Sabe qué pedir <span class="resalte">antes</span> de quedarte sin stock.</h1>
+          <p class="sub">Agente Perry lee el historial de ventas de tu empresa, prevé el consumo de cada producto
+            y te avisa de cuándo y cuánto pedir. Tú decides: ningún pedido se hace sin tu autorización.</p>
+          <div class="hero-botones">
+            <button class="cta grande empezar">Probar con mis datos</button>
+            <button class="secundario grande" onclick="location.hash='como'">Cómo funciona</button>
+          </div>
+          <div class="hero-cifras">
+            <div><b id="cifra-filas">—</b><span>registros semanales reales</span></div>
+            <div><b id="cifra-productos">—</b><span>productos de ejemplo</span></div>
+            <div><b>0 €</b><span>en planes de pago</span></div>
+          </div>
+        </div>
+        <div class="vitrina aparece">
+          <div class="vitrina-cab">
+            <b id="demo-titulo">Ventas semanales reales</b>
+            <span class="vivo"><span class="punto"></span> Datos en vivo</span>
+          </div>
+          <div class="grafico"><canvas id="grafico-demo"></canvas></div>
+          <div class="flotante">
+            Consumo previsto para la semana del <span id="demo-semana">—</span>:<br>
+            <b id="demo-prevision">—</b> uds. <span style="opacity:.7">(media de 8 semanas)</span>
+          </div>
+        </div>
       </div>
-      <p id="ventas-info" class="aviso"></p>
-      <div class="tabla">
-        <table>
-          <thead><tr><th>Semana</th><th>Código</th><th>Producto</th><th class="num">Unidades</th></tr></thead>
-          <tbody id="ventas-cuerpo"></tbody>
-        </table>
-      </div>
-    </section>
+    </div>
 
-    <!-- 2. Entrar / registrarse: solo se ve sin sesión -->
-    <section id="caja-login">
-      <h2>Entrar o registrarse</h2>
-      <div class="fila">
-        <label>Email <input type="email" id="email" autocomplete="email"></label>
-        <label>Contraseña <input type="password" id="password" autocomplete="current-password"></label>
+    <div class="bloque" id="como">
+      <h2 class="titular aparece">Cómo funciona</h2>
+      <p class="intro aparece">Tres pasos. Sin instalar nada y con tus archivos tal como salen de tu sistema.</p>
+      <div class="rejilla3">
+        <div class="caja aparece">
+          <span class="numero-paso">PASO 1</span>
+          <h3>Sube tus ventas</h3>
+          <p>Un CSV de tu ERP, tu TPV o tu Excel. Tú dices qué columna es la fecha, el producto y las unidades;
+            Agente Perry se adapta a tu formato.</p>
+        </div>
+        <div class="caja aparece">
+          <span class="numero-paso">PASO 2</span>
+          <h3>Mira el semáforo</h3>
+          <p>Para cada producto: cuánto vas a consumir, cuándo cruzarás el punto de pedido y cuánto conviene pedir.</p>
+          <div class="semaforo-demo">
+            <span style="background:var(--rojo)">Pedir ya</span>
+            <span style="background:var(--naranja)">Pedir pronto</span>
+            <span style="background:var(--verde)">OK</span>
+          </div>
+        </div>
+        <div class="caja aparece">
+          <span class="numero-paso">PASO 3</span>
+          <h3>Decide tú</h3>
+          <p>El agente prepara el pedido y te avisa. Nada se ejecuta sin tu autorización.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="bloque" id="beneficios">
+      <h2 class="titular aparece">Equilibra dinero y continuidad</h2>
+      <p class="intro aparece">Pedir de más inmoviliza dinero. Pedir de menos para tu operación. Agente Perry busca el punto justo.</p>
+      <div class="rejilla3">
+        <div class="caja aparece">
+          <div class="icono"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+          <h3>Menos dinero parado</h3>
+          <p>Calcula la cantidad óptima de compra (EOQ): ni almacén lleno ni pedidos cada dos días.</p>
+        </div>
+        <div class="caja aparece">
+          <div class="icono"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+          <h3>Sin roturas de stock</h3>
+          <p>Stock de seguridad según lo irregular que sea cada producto, con el plazo real de tu proveedor.</p>
+        </div>
+        <div class="caja aparece">
+          <div class="icono"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <h3>Tus datos, solo tuyos</h3>
+          <p>Cada empresa tiene su cuenta. La base de datos impide que nadie más vea tus ventas o tu inventario.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="franja">
+      <div class="franja-dentro aparece">
+        <div>
+          <h2>¿Listo para ver qué tienes que pedir?</h2>
+          <p>Crea tu cuenta y carga los datos de ejemplo en un clic, o sube los tuyos.</p>
+        </div>
+        <button class="cta grande empezar">Empezar ahora</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== VENTANA DE LOGIN ===================== -->
+  <div id="modal-login" class="modal oculto">
+    <section class="modal-caja" role="dialog" aria-labelledby="login-titulo">
+      <button class="cerrar" id="btn-cerrar-login" aria-label="Cerrar">×</button>
+      <h2 id="login-titulo">Entra en tu empresa</h2>
+      <p class="aviso">Cada cuenta es una empresa: sus ventas y su inventario solo los ve ella.</p>
+      <label>Email <input type="email" id="email" autocomplete="email"></label>
+      <label>Contraseña <input type="password" id="password" autocomplete="current-password"></label>
+      <div class="botones">
         <button id="btn-entrar">Entrar</button>
-        <button id="btn-registrar" class="secundario">Registrarse</button>
+        <button id="btn-registrar" class="secundario">Crear cuenta</button>
       </div>
       <p id="login-msg" class="aviso"></p>
     </section>
+  </div>
 
-    <!-- 3. Mi inventario: solo se ve con sesión; cada usuario ve solo lo suyo (RLS) -->
-    <section id="caja-inventario" class="oculto">
-      <h2>Mi inventario</h2>
-      <form id="form-inventario" class="fila">
-        <label>Producto <select id="inv-producto" required></select></label>
-        <label>Stock actual <input type="number" id="inv-stock" min="0" step="1" required></label>
-        <label>Plazo (semanas) <input type="number" id="inv-plazo" min="1" step="1" required></label>
-        <label>Coste pedido (£) <input type="number" id="inv-coste-pedido" min="0" step="0.01" required></label>
-        <label>Coste almacén (£/ud/sem) <input type="number" id="inv-coste-almacen" min="0" step="0.0001" required></label>
-        <label><span><input type="checkbox" id="inv-ejemplo" checked> Valores de ejemplo</span></label>
-        <button type="submit">Guardar</button>
-      </form>
-      <p id="inv-msg" class="aviso"></p>
-      <div class="tabla">
-        <table>
-          <thead><tr><th>Código</th><th>Producto</th><th class="num">Stock</th><th class="num">Plazo</th>
-            <th class="num">Coste pedido</th><th class="num">Coste almacén</th><th>Ejemplo</th><th></th></tr></thead>
-          <tbody id="inv-cuerpo"></tbody>
-        </table>
+  <main>
+    <!-- Todo lo de abajo solo se ve con sesión -->
+    <div id="zona-privada" class="oculto">
+      <nav>
+        <button data-pestana="panel" class="activa">Panel</button>
+        <button data-pestana="datos">Mis datos</button>
+        <button data-pestana="inventario">Inventario</button>
+      </nav>
+
+      <!-- ===================== PANEL ===================== -->
+      <div id="pestana-panel">
+        <section>
+          <h2>¿Qué tengo que pedir?</h2>
+          <p id="panel-msg" class="aviso"></p>
+          <div class="resumen">
+            <div class="contador"><b id="n-rojo">0</b>🔴 Pedir ya</div>
+            <div class="contador"><b id="n-naranja">0</b>🟠 Pedir pronto</div>
+            <div class="contador"><b id="n-verde">0</b>🟢 OK</div>
+            <div class="contador"><b id="n-gris">0</b>⚪ Sin inventario</div>
+          </div>
+          <p class="aviso">Estimación con regla estadística: consumo previsto = media de las últimas 8 semanas.
+            En la sesión 3 la sustituye el modelo de machine learning.</p>
+        </section>
+
+        <section>
+          <h2>Calendario de pedidos (próximas 12 semanas)</h2>
+          <p class="aviso">Semana en la que el stock previsto baja del punto de pedido.</p>
+          <div id="calendario" class="calendario"></div>
+        </section>
+
+        <section id="ficha" class="oculto">
+          <h2 id="ficha-titulo"></h2>
+          <p id="ficha-explicacion" class="aviso"></p>
+          <div class="grafico"><canvas id="grafico"></canvas></div>
+        </section>
+
+        <section>
+          <h2>Productos</h2>
+          <p class="aviso">Pulsa un producto para ver su gráfico.</p>
+          <div id="tarjetas" class="tarjetas"></div>
+        </section>
       </div>
-    </section>
+
+      <!-- ===================== MIS DATOS ===================== -->
+      <div id="pestana-datos" class="oculto">
+        <section>
+          <h2>1. Subir mis ventas (CSV)</h2>
+          <p class="aviso">Sube el archivo tal como sale de tu sistema: una fila por venta o por día.
+            Tú eliges qué columna es la fecha, cuál el producto y cuál las unidades; la app las suma por semana.</p>
+          <div class="fila">
+            <input type="file" id="ventas-archivo" accept=".csv,text/csv">
+          </div>
+          <div id="ventas-mapeo" class="pasos oculto">
+            <h3>Primeras filas de tu archivo</h3>
+            <div class="tabla"><table id="ventas-preview"></table></div>
+            <h3>¿Qué columna es cada cosa?</h3>
+            <div class="fila">
+              <label>Fecha <select id="map-fecha"></select></label>
+              <label>Formato de fecha
+                <select id="map-formato">
+                  <option value="ymd">AAAA-MM-DD</option>
+                  <option value="dmy">DD/MM/AAAA</option>
+                  <option value="mdy">MM/DD/AAAA</option>
+                </select>
+              </label>
+              <label>Producto <select id="map-producto"></select></label>
+              <label>Unidades <select id="map-unidades"></select></label>
+              <label>Descripción (opcional) <select id="map-descripcion"></select></label>
+              <button id="btn-subir-ventas">Subir ventas</button>
+            </div>
+          </div>
+          <p id="ventas-msg" class="aviso"></p>
+          <h3>¿Sin archivo a mano?</h3>
+          <div class="fila">
+            <button id="btn-ejemplo" class="secundario">Cargar ventas de ejemplo</button>
+          </div>
+          <p class="aviso">Copia a tu cuenta las ventas reales de 20 productos de Online Retail II (UCI, CC BY 4.0).</p>
+          <p id="ejemplo-msg" class="aviso"></p>
+        </section>
+
+        <section>
+          <h2>2. Subir mi inventario (CSV)</h2>
+          <p class="aviso">Una fila por producto con su stock actual, el plazo de entrega del proveedor (semanas),
+            lo que cuesta hacer un pedido y lo que cuesta guardar una unidad una semana.</p>
+          <div class="fila">
+            <input type="file" id="inv-archivo" accept=".csv,text/csv">
+          </div>
+          <div id="inv-mapeo" class="pasos oculto">
+            <h3>Primeras filas de tu archivo</h3>
+            <div class="tabla"><table id="inv-preview"></table></div>
+            <h3>¿Qué columna es cada cosa?</h3>
+            <div class="fila">
+              <label>Producto <select id="map-inv-producto"></select></label>
+              <label>Stock actual <select id="map-inv-stock"></select></label>
+              <label>Plazo (semanas) <select id="map-inv-plazo"></select></label>
+              <label>Coste pedido <select id="map-inv-coste-pedido"></select></label>
+              <label>Coste almacén (por ud. y semana) <select id="map-inv-coste-almacen"></select></label>
+              <label><span><input type="checkbox" id="map-inv-ejemplo"> Son valores de ejemplo, no reales</span></label>
+              <button id="btn-subir-inv">Subir inventario</button>
+            </div>
+          </div>
+          <p id="inv-subida-msg" class="aviso"></p>
+        </section>
+
+        <section>
+          <h2>Mis ventas</h2>
+          <p id="resumen-msg" class="aviso"></p>
+          <div class="tabla">
+            <table>
+              <thead><tr><th>Producto</th><th>Descripción</th><th class="num">Semanas</th>
+                <th>Desde</th><th>Hasta</th><th class="num">Unidades</th></tr></thead>
+              <tbody id="resumen-cuerpo"></tbody>
+            </table>
+          </div>
+          <div class="fila" style="margin-top:12px">
+            <button id="btn-borrar-ventas" class="peligro">Borrar todas mis ventas</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ===================== INVENTARIO ===================== -->
+      <div id="pestana-inventario" class="oculto">
+        <section>
+          <h2>Mi inventario</h2>
+          <form id="form-inventario" class="fila">
+            <label>Producto <input id="inv-producto" list="lista-productos" required></label>
+            <datalist id="lista-productos"></datalist>
+            <label>Stock actual <input type="number" id="inv-stock" min="0" step="1" required></label>
+            <label>Plazo (semanas) <input type="number" id="inv-plazo" min="1" step="1" required></label>
+            <label>Coste pedido <input type="number" id="inv-coste-pedido" min="0" step="0.01" required></label>
+            <label>Coste almacén (ud./sem.) <input type="number" id="inv-coste-almacen" min="0" step="0.0001" required></label>
+            <label><span><input type="checkbox" id="inv-ejemplo"> Valores de ejemplo</span></label>
+            <button type="submit">Guardar</button>
+          </form>
+          <p id="inv-msg" class="aviso"></p>
+          <h3>¿Sin inventario a mano?</h3>
+          <div class="fila">
+            <button id="btn-inv-ejemplo" class="secundario">Crear inventario de ejemplo</button>
+          </div>
+          <p class="aviso">Inventa stock, plazo y costes para los productos con ventas que aún no tienen inventario
+            (marcados como "ejemplo"). Sirve para ver el panel funcionando; no son datos reales.</p>
+          <div class="tabla">
+            <table>
+              <thead><tr><th>Producto</th><th class="num">Stock</th><th class="num">Plazo</th>
+                <th class="num">Coste pedido</th><th class="num">Coste almacén</th><th>Ejemplo</th><th></th></tr></thead>
+              <tbody id="inv-cuerpo"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
 
   <footer>
-    Datos: <a href="https://archive.ics.uci.edu/dataset/502/online+retail+ii">Online Retail II</a>
+    Datos de ejemplo: <a href="https://archive.ics.uci.edu/dataset/502/online+retail+ii">Online Retail II</a>
     (Daqing Chen, UCI Machine Learning Repository), licencia
     <a href="https://creativecommons.org/licenses/by/4.0/deed.es">CC BY 4.0</a>.
-    Ventas semanales de 20 productos, sin datos de clientes. Stock, plazos y costes marcados como
-    "ejemplo" no son reales.
+    Valores marcados como "ejemplo" no son reales.
   </footer>
 
   <script type="module">
@@ -113,9 +479,18 @@
     const SUPABASE_KEY = 'sb_publishable_3NYKbhcC50W55sPcz4RwHg_SLw1SelH';
     const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
+    // Parámetros de la regla estadística (hasta que llegue el modelo en la S3).
+    const SEMANAS_MEDIA = 8;        // consumo previsto = media de las últimas 8 semanas
+    const Z_SERVICIO = 1.65;        // stock de seguridad para cubrir el 95 % de las semanas
+    const SEMANAS_CALENDARIO = 12;  // horizonte del calendario
+
     const $ = (id) => document.getElementById(id);
-    let sesion = null;          // la sesión del usuario (null si no ha entrado)
-    let nombres = {};           // stock_code -> descripción
+    const fmt = (n) => Math.round(n).toLocaleString('es-ES');
+    let sesion = null;
+    let analisis = [];      // resultado del cálculo por producto
+    let grafico = null;     // el gráfico de Chart.js que se está mostrando
+
+    // ================= Utilidades =================
 
     // Crea una celda con texto (nunca HTML: así nadie puede colar código en la página).
     function celda(fila, texto, clase) {
@@ -126,109 +501,659 @@
       return td;
     }
 
-    // ---------- 1. Ventas ----------
+    // Crea un elemento con clase y texto.
+    function el(etiqueta, clase, texto) {
+      const e = document.createElement(etiqueta);
+      if (clase) e.className = clase;
+      if (texto !== undefined) e.textContent = texto;
+      return e;
+    }
 
-    // Los 20 productos: cada uno tiene fila en todas las semanas, así que basta la primera.
-    async function cargarProductos() {
-      const { data, error } = await supabase
-        .from('ventas_semanales')
-        .select('stock_code, descripcion')
-        .eq('semana', '2009-12-07')
-        .order('stock_code');
-      if (error) { $('ventas-info').textContent = 'Error: ' + error.message; return; }
-      for (const p of data) {
-        nombres[p.stock_code] = p.descripcion;
-        for (const id of ['filtro-producto', 'inv-producto']) {
-          const op = document.createElement('option');
-          op.value = p.stock_code;
-          op.textContent = `${p.stock_code} · ${p.descripcion}`;
-          $(id).appendChild(op);
-        }
+    function mensaje(id, texto, tipo) {
+      $(id).textContent = texto;
+      $(id).className = 'aviso' + (tipo ? ' ' + tipo : '');
+    }
+
+    // Supabase devuelve como mucho 1.000 filas por consulta: pedimos de 1.000 en 1.000.
+    async function leerTodo(construirConsulta) {
+      const filas = [];
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error } = await construirConsulta().range(desde, desde + 999);
+        if (error) throw error;
+        filas.push(...data);
+        if (data.length < 1000) return filas;
       }
     }
 
-    async function cargarVentas() {
-      let consulta = supabase
-        .from('ventas_semanales')
-        .select('stock_code, descripcion, semana, unidades')
-        .order('semana', { ascending: false })
-        .order('stock_code')
-        .limit(50);
-      const producto = $('filtro-producto').value;
-      if (producto) consulta = consulta.eq('stock_code', producto);
-      if ($('filtro-desde').value) consulta = consulta.gte('semana', $('filtro-desde').value);
-      if ($('filtro-hasta').value) consulta = consulta.lte('semana', $('filtro-hasta').value);
+    // Guarda en lotes de 500 para no mandar peticiones enormes.
+    async function guardarEnLotes(tabla, filas, columnasUnicas) {
+      for (let i = 0; i < filas.length; i += 500) {
+        const { error } = await supabase.from(tabla)
+          .upsert(filas.slice(i, i + 500), { onConflict: columnasUnicas });
+        if (error) throw error;
+      }
+    }
 
-      const { data, error } = await consulta;
-      const cuerpo = $('ventas-cuerpo');
-      cuerpo.replaceChildren();
-      if (error) { $('ventas-info').textContent = 'Error: ' + error.message; return; }
-      $('ventas-info').textContent = `${data.length} filas (máximo 50), de la semana más reciente a la más antigua.`;
-      for (const v of data) {
+    // Convierte texto a número aceptando "1.234,5" o "1,234.5" o "12,5".
+    function aNumero(texto) {
+      if (texto === undefined || texto === null) return NaN;
+      let s = String(texto).trim().replace(/\s/g, '');
+      if (s.includes(',') && s.includes('.')) {
+        // el separador decimal es el que va más a la derecha
+        s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+      } else {
+        s = s.replace(',', '.');
+      }
+      return s === '' ? NaN : Number(s);
+    }
+
+    // Lee una fecha según el formato elegido. Ignora la hora si la hay.
+    // Devuelve una fecha en UTC o null si no es válida.
+    function aFecha(texto, formato) {
+      const partes = String(texto).trim().split(/[\sT]/)[0].split(/[-/.]/).map(Number);
+      if (partes.length !== 3 || partes.some(isNaN)) return null;
+      let [a, m, d] = formato === 'ymd' ? partes
+                    : formato === 'dmy' ? [partes[2], partes[1], partes[0]]
+                    : [partes[2], partes[0], partes[1]];
+      if (a < 100) a += 2000;
+      const f = new Date(Date.UTC(a, m - 1, d));
+      // si el día o el mes no existen (31/02), Date los "corrige": lo detectamos
+      return f.getUTCMonth() === m - 1 && f.getUTCDate() === d ? f : null;
+    }
+
+    // Lunes de la semana de una fecha, como texto AAAA-MM-DD.
+    function lunes(fecha) {
+      const diasDesdeLunes = (fecha.getUTCDay() + 6) % 7;   // domingo=0 -> 6
+      const l = new Date(fecha);
+      l.setUTCDate(l.getUTCDate() - diasDesdeLunes);
+      return l.toISOString().slice(0, 10);
+    }
+
+    // Suma semanas a una fecha AAAA-MM-DD.
+    function masSemanas(semana, n) {
+      const f = new Date(semana + 'T00:00:00Z');
+      f.setUTCDate(f.getUTCDate() + 7 * n);
+      return f.toISOString().slice(0, 10);
+    }
+
+    // AAAA-MM-DD -> DD/MM/AAAA
+    const fechaEs = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+
+    // Lee un archivo CSV con PapaParse; la primera fila son los nombres de columna.
+    function leerCsv(archivo) {
+      return new Promise((resolve, reject) => Papa.parse(archivo, {
+        header: true, skipEmptyLines: true,
+        complete: (r) => resolve(r), error: reject,
+      }));
+    }
+
+    // Enseña las 5 primeras filas del archivo.
+    function pintarPreview(idTabla, columnas, filas) {
+      const tabla = $(idTabla);
+      tabla.replaceChildren();
+      const cab = document.createElement('tr');
+      for (const c of columnas) cab.appendChild(el('th', '', c));
+      tabla.appendChild(cab);
+      for (const f of filas.slice(0, 5)) {
         const tr = document.createElement('tr');
-        celda(tr, v.semana);
-        celda(tr, v.stock_code);
-        celda(tr, v.descripcion);
-        celda(tr, v.unidades.toLocaleString('es-ES'), 'num');
-        cuerpo.appendChild(tr);
+        for (const c of columnas) celda(tr, f[c] ?? '');
+        tabla.appendChild(tr);
       }
     }
 
-    // ---------- 2. Login ----------
+    // Rellena un desplegable con las columnas y elige la que más se parezca a alguna pista.
+    function pintarOpciones(idSelect, columnas, pistas, opcional) {
+      const sel = $(idSelect);
+      sel.replaceChildren();
+      if (opcional) sel.appendChild(new Option('(ninguna)', ''));
+      for (const c of columnas) sel.appendChild(new Option(c, c));
+      const normal = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
+      const elegida = columnas.find((c) => pistas.some((p) => normal(c).includes(p)));
+      if (elegida) sel.value = elegida;
+      else if (opcional) sel.value = '';
+    }
+
+    // Columnas cuyos valores parecen fechas (2026-11-02, 02/11/2026, 11/02/2026 12:00...).
+    // Mira las 20 primeras filas con valor; basta con que la mayoría lo parezcan.
+    function columnasDeFecha(columnas, filas) {
+      const patron = /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}([\sT].*)?$/;
+      return columnas.filter((c) => {
+        const valores = filas.map((f) => String(f[c] ?? '').trim()).filter((v) => v).slice(0, 20);
+        return valores.length > 0 && valores.filter((v) => patron.test(v)).length / valores.length >= 0.8;
+      });
+    }
+
+    // ================= Pestañas =================
+
+    function mostrarPestana(nombre) {
+      for (const b of document.querySelectorAll('nav button')) {
+        b.classList.toggle('activa', b.dataset.pestana === nombre);
+        $('pestana-' + b.dataset.pestana).classList.toggle('oculto', b.dataset.pestana !== nombre);
+      }
+      if (nombre === 'panel') cargarPanel();
+    }
+
+    // ================= Login =================
 
     async function entrar() {
       const { error } = await supabase.auth.signInWithPassword({
         email: $('email').value, password: $('password').value });
-      $('login-msg').textContent = error ? 'Error: ' + error.message : '';
+      mensaje('login-msg', error ? 'Error: ' + error.message : '', error ? 'error' : '');
     }
 
     async function registrar() {
       const { error } = await supabase.auth.signUp({
         email: $('email').value, password: $('password').value });
-      $('login-msg').textContent = error ? 'Error: ' + error.message : 'Cuenta creada.';
+      mensaje('login-msg', error ? 'Error: ' + error.message : 'Cuenta creada.', error ? 'error' : 'bien');
     }
 
-    // Se ejecuta al cargar la página y cada vez que alguien entra o sale.
+    // Dos vistas: la portada (para todos) y la app (solo con sesión).
+    function mostrarVista(vista) {
+      $('inicio').classList.toggle('oculto', vista !== 'inicio');
+      $('zona-privada').classList.toggle('oculto', vista !== 'app');
+      window.scrollTo(0, 0);
+    }
+
+    function abrirLogin() { $('modal-login').classList.remove('oculto'); $('email').focus(); }
+    function cerrarLogin() { $('modal-login').classList.add('oculto'); mensaje('login-msg', ''); }
+
+    // Botón "Empezar": con sesión, a la app; sin sesión, abre el login.
+    function empezar() { sesion ? mostrarVista('app') : abrirLogin(); }
+
     function pintarSesion(nuevaSesion) {
+      const antes = sesion?.user?.id;
       sesion = nuevaSesion;
       const dentro = !!sesion;
       $('usuario').textContent = dentro ? sesion.user.email : '';
       $('btn-salir').classList.toggle('oculto', !dentro);
-      $('caja-login').classList.toggle('oculto', dentro);
-      $('caja-inventario').classList.toggle('oculto', !dentro);
-      if (dentro) cargarInventario();
-      else $('inv-cuerpo').replaceChildren();
+      $('btn-principal').textContent = dentro ? 'Mi panel' : 'Entrar';
+      if (dentro && antes !== sesion.user.id) {
+        cerrarLogin();
+        mostrarVista('app');
+        mostrarPestana('panel'); cargarResumen(); cargarInventario();
+      }
+      if (!dentro) mostrarVista('inicio');
     }
 
-    // ---------- 3. Mi inventario ----------
+    // ================= PORTADA: gráfico en vivo con datos reales =================
+    // Lee de la tabla pública ventas_semanales (sin login) el producto más vendido
+    // y pinta sus ventas con la media móvil de 8 semanas.
+    async function cargarDemo() {
+      const { data: productos } = await supabase.from('ventas_semanales')
+        .select('stock_code').eq('semana', '2009-12-07');
+      const { count } = await supabase.from('ventas_semanales').select('*', { count: 'exact', head: true });
+      if (productos) $('cifra-productos').textContent = productos.length;
+      if (count) $('cifra-filas').textContent = count.toLocaleString('es-ES');
 
-    // No hace falta filtrar por usuario: la RLS solo devuelve las filas del usuario con sesión.
+      const { data: serie, error } = await supabase.from('ventas_semanales')
+        .select('descripcion, semana, unidades').eq('stock_code', '85123A').order('semana');
+      if (error || !serie?.length) return;
+      $('demo-titulo').textContent = `${serie[0].descripcion.toLowerCase()} · ventas reales`;
+      const media8 = serie.map((_, i) => i < 7 ? null
+        : Math.round(serie.slice(i - 7, i + 1).reduce((a, s) => a + s.unidades, 0) / 8));
+      const ultimas = serie.slice(-8).reduce((a, s) => a + s.unidades, 0) / 8;
+      $('demo-semana').textContent = fechaEs(masSemanas(serie.at(-1).semana, 1));
+      $('demo-prevision').textContent = fmt(ultimas);
+
+      const ctx = $('grafico-demo').getContext('2d');
+      const degradado = ctx.createLinearGradient(0, 0, 0, 260);
+      degradado.addColorStop(0, 'rgba(20,184,166,.35)');
+      degradado.addColorStop(1, 'rgba(20,184,166,0)');
+      new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: serie.map((s) => fechaEs(s.semana)),
+          datasets: [
+            { label: 'Unidades por semana', data: serie.map((s) => s.unidades), borderColor: '#14b8a6',
+              backgroundColor: degradado, fill: true, tension: .35, pointRadius: 0, borderWidth: 2 },
+            { label: 'Media de 8 semanas', data: media8, borderColor: '#0b1f33', borderWidth: 2,
+              borderDash: [5, 4], pointRadius: 0, tension: .35, fill: false },
+          ],
+        },
+        options: {
+          maintainAspectRatio: false, animation: { duration: 1400 },
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } } },
+          scales: { x: { ticks: { maxTicksLimit: 6 }, grid: { display: false } },
+                    y: { beginAtZero: true, grid: { color: '#eef2f5' } } },
+        },
+      });
+    }
+
+    // Las secciones de la portada aparecen suavemente al llegar a ellas.
+    const observador = new IntersectionObserver((entradas) => {
+      for (const e of entradas) if (e.isIntersecting) { e.target.classList.add('visible'); observador.unobserve(e.target); }
+    }, { threshold: .15 });
+    document.querySelectorAll('.aparece').forEach((e) => observador.observe(e));
+
+    // ================= PANEL: el cálculo =================
+
+    // Para un producto: consumo previsto, punto de pedido, cantidad, estado y semana de pedido.
+    //   serie: [{semana, unidades}] ordenada; inv: fila de inventario o undefined; hoy: lunes AAAA-MM-DD
+    function analizar(producto, descripcion, serie, inv, hoy) {
+      const ultimas = serie.slice(-SEMANAS_MEDIA).map((s) => s.unidades);
+      const n = ultimas.length;
+      const media = ultimas.reduce((a, b) => a + b, 0) / n;
+      const desviacion = n > 1 ? Math.sqrt(ultimas.reduce((a, b) => a + (b - media) ** 2, 0) / (n - 1)) : 0;
+      const r = { producto, descripcion, serie, inv, media, desviacion, estado: 'gris' };
+      if (!inv) return r;
+
+      const plazo = inv.plazo_entrega_semanas;
+      r.stockSeguridad = Z_SERVICIO * desviacion * Math.sqrt(plazo);
+      r.puntoPedido = media * plazo + r.stockSeguridad;              // ROP
+      r.cobertura = media > 0 ? inv.stock_actual / media : Infinity; // semanas que dura el stock
+      // EOQ = raíz(2 · demanda semanal · coste pedido / coste almacén por unidad y semana)
+      r.eoq = inv.coste_almacen_unidad_semana > 0
+        ? Math.sqrt(2 * media * inv.coste_pedido / inv.coste_almacen_unidad_semana) : null;
+
+      // Estado: rojo si el stock no cubre ni el consumo del plazo de entrega;
+      // naranja si está por debajo del punto de pedido; verde si no.
+      if (inv.stock_actual < media * plazo) r.estado = 'rojo';
+      else if (inv.stock_actual < r.puntoPedido) r.estado = 'naranja';
+      else r.estado = 'verde';
+
+      // Proyección: el stock baja cada semana lo que se prevé consumir.
+      // La semana de pedido es la primera en la que queda por debajo del punto de pedido.
+      r.proyeccion = [];
+      r.semanaPedido = null;
+      for (let t = 0; t <= 52; t++) {
+        const stock = Math.max(inv.stock_actual - media * t, 0);
+        r.proyeccion.push({ semana: masSemanas(hoy, t), stock });
+        if (r.semanaPedido === null && stock < r.puntoPedido) r.semanaPedido = masSemanas(hoy, t);
+      }
+      // Cantidad recomendada: el EOQ, pero como mínimo lo que falta para volver al punto de pedido.
+      const falta = Math.max(r.puntoPedido - inv.stock_actual, 0);
+      r.cantidad = Math.ceil(Math.max(r.eoq ?? 0, falta));
+      return r;
+    }
+
+    async function cargarPanel() {
+      mensaje('panel-msg', 'Calculando...');
+      let ventas, inventario;
+      try {
+        ventas = await leerTodo(() => supabase.from('ventas_empresa')
+          .select('producto, descripcion, semana, unidades').order('producto').order('semana'));
+        ({ data: inventario } = await supabase.from('inventario').select('*'));
+      } catch (e) { mensaje('panel-msg', 'Error: ' + e.message, 'error'); return; }
+
+      if (ventas.length === 0) {
+        analisis = [];
+        pintarPanel(null);
+        mensaje('panel-msg', 'Todavía no hay ventas. Súbelas en "Mis datos" o carga las de ejemplo.');
+        return;
+      }
+
+      // "Hoy" = la semana siguiente a la última con datos (en la demo, 05/12/2011).
+      const ultima = ventas.reduce((m, v) => (v.semana > m ? v.semana : m), ventas[0].semana);
+      const hoy = masSemanas(ultima, 1);
+
+      // Agrupar por producto y rellenar con 0 las semanas sin ventas.
+      const porProducto = new Map();
+      for (const v of ventas) {
+        if (!porProducto.has(v.producto)) porProducto.set(v.producto, { descripcion: v.descripcion, semanas: new Map() });
+        porProducto.get(v.producto).semanas.set(v.semana, v.unidades);
+      }
+      const invPorProducto = new Map((inventario || []).map((i) => [i.producto, i]));
+      analisis = [];
+      for (const [producto, p] of porProducto) {
+        const primera = [...p.semanas.keys()].sort()[0];
+        const serie = [];
+        for (let s = primera; s <= ultima; s = masSemanas(s, 1)) serie.push({ semana: s, unidades: p.semanas.get(s) ?? 0 });
+        analisis.push(analizar(producto, p.descripcion, serie, invPorProducto.get(producto), hoy));
+      }
+      const orden = { rojo: 0, naranja: 1, verde: 2, gris: 3 };
+      analisis.sort((a, b) => orden[a.estado] - orden[b.estado] || (a.cobertura ?? 0) - (b.cobertura ?? 0));
+      pintarPanel(hoy);
+      mensaje('panel-msg', `Semana actual: ${fechaEs(hoy)} (la siguiente a tu última semana con ventas).`);
+    }
+
+    // ================= PANEL: lo que se ve =================
+
+    function pintarPanel(hoy) {
+      for (const c of ['rojo', 'naranja', 'verde', 'gris']) $('n-' + c).textContent = analisis.filter((a) => a.estado === c).length;
+      pintarTarjetas();
+      pintarCalendario(hoy);
+      $('ficha').classList.add('oculto');
+    }
+
+    const TEXTO_ESTADO = { rojo: '🔴 Pedir ya', naranja: '🟠 Pedir pronto', verde: '🟢 OK', gris: '⚪ Sin inventario' };
+
+    function pintarTarjetas() {
+      const cont = $('tarjetas');
+      cont.replaceChildren();
+      for (const a of analisis) {
+        const t = el('div', 'tarjeta ' + a.estado);
+        t.appendChild(el('span', 'estado ' + a.estado, TEXTO_ESTADO[a.estado]));
+        t.appendChild(el('h4', '', a.producto));
+        t.appendChild(el('div', 'desc', a.descripcion || ''));
+        const dl = el('dl');
+        const dato = (k, v) => { dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', v)); };
+        dato('Consumo previsto/sem.', fmt(a.media));
+        if (a.inv) {
+          dato('Stock', fmt(a.inv.stock_actual) + (a.inv.es_ejemplo ? ' (ejemplo)' : ''));
+          dato('Cobertura', isFinite(a.cobertura) ? a.cobertura.toFixed(1) + ' sem.' : '—');
+          dato('Punto de pedido', fmt(a.puntoPedido));
+          dato('Pedir la semana del', a.semanaPedido ? fechaEs(a.semanaPedido) : 'más de 1 año');
+          dato('Cantidad recomendada', fmt(a.cantidad));
+        } else {
+          dato('Stock', 'añádelo en Inventario');
+        }
+        t.appendChild(dl);
+        t.onclick = () => pintarFicha(a);
+        cont.appendChild(t);
+      }
+    }
+
+    function pintarCalendario(hoy) {
+      const cont = $('calendario');
+      cont.replaceChildren();
+      if (!hoy) return;
+      for (let i = 0; i < SEMANAS_CALENDARIO; i++) {
+        const semana = masSemanas(hoy, i);
+        const pedidos = analisis.filter((a) => a.semanaPedido === semana);
+        const caja = el('div', 'semana' + (pedidos.length ? '' : ' vacia'));
+        caja.appendChild(el('div', 'titulo', (i === 0 ? 'Esta semana · ' : '') + fechaEs(semana)));
+        if (!pedidos.length) caja.appendChild(el('div', '', 'Nada que pedir'));
+        for (const a of pedidos) {
+          const p = el('div', 'pedido ' + a.estado, `${a.producto}: ${fmt(a.cantidad)} uds.`);
+          p.title = a.descripcion || '';
+          p.style.cursor = 'pointer';
+          p.onclick = () => pintarFicha(a);
+          caja.appendChild(p);
+        }
+        cont.appendChild(caja);
+      }
+    }
+
+    // Gráfico: ventas de las últimas 26 semanas (barras) y, si hay inventario,
+    // el stock previsto de las próximas 12 semanas (línea) y el punto de pedido (línea discontinua).
+    function pintarFicha(a) {
+      $('ficha').classList.remove('oculto');
+      $('ficha-titulo').textContent = `${a.producto} · ${a.descripcion || ''}`;
+      const historia = a.serie.slice(-26);
+      const futuro = a.proyeccion ? a.proyeccion.slice(0, SEMANAS_CALENDARIO) : [];
+      const etiquetas = [...historia.map((s) => fechaEs(s.semana)), ...futuro.map((s) => fechaEs(s.semana))];
+      const vacios = (n) => Array(n).fill(null);
+      const datasets = [{
+        type: 'bar', label: 'Ventas semanales (reales)', yAxisID: 'ventas',
+        data: [...historia.map((s) => s.unidades), ...vacios(futuro.length)],
+        backgroundColor: '#98a2b3',
+      }];
+      if (a.inv) {
+        datasets.push({
+          type: 'line', label: 'Stock previsto', yAxisID: 'stock',
+          data: [...vacios(historia.length), ...futuro.map((s) => Math.round(s.stock))],
+          borderColor: '#0f766e', backgroundColor: '#0f766e', tension: 0, pointRadius: 3,
+        }, {
+          type: 'line', label: 'Punto de pedido', yAxisID: 'stock',
+          data: [...vacios(historia.length), ...futuro.map(() => Math.round(a.puntoPedido))],
+          borderColor: '#d92d20', borderDash: [6, 4], pointRadius: 0,
+        });
+        $('ficha-explicacion').textContent =
+          `Consumo previsto ${fmt(a.media)} uds./semana (media de las últimas ${SEMANAS_MEDIA}), ` +
+          `desviación ${fmt(a.desviacion)}. Plazo ${a.inv.plazo_entrega_semanas} sem. → punto de pedido ` +
+          `${fmt(a.media)} × ${a.inv.plazo_entrega_semanas} + stock de seguridad ${fmt(a.stockSeguridad)} = ${fmt(a.puntoPedido)}. ` +
+          (a.semanaPedido ? `El stock previsto baja de ese punto la semana del ${fechaEs(a.semanaPedido)}.` : '');
+      } else {
+        $('ficha-explicacion').textContent = 'Sin inventario: añade stock y plazo en la pestaña Inventario para ver la proyección.';
+      }
+      if (grafico) grafico.destroy();
+      grafico = new Chart($('grafico'), {
+        data: { labels: etiquetas, datasets },
+        options: {
+          maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+          scales: {
+            ventas: { position: 'left', beginAtZero: true, title: { display: true, text: 'Ventas (uds./semana)' } },
+            stock: { position: 'right', beginAtZero: true, display: !!a.inv, grid: { drawOnChartArea: false },
+                     title: { display: true, text: 'Stock (uds.)' } },
+          },
+        },
+      });
+      $('ficha').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // ================= MIS DATOS: subir ventas =================
+
+    let csvVentas = null;   // el archivo leído, a la espera de que el usuario elija columnas
+
+    async function elegirArchivoVentas() {
+      const archivo = $('ventas-archivo').files[0];
+      if (!archivo) return;
+      const r = await leerCsv(archivo);
+      const columnas = r.meta.fields || [];
+      if (r.data.length === 0 || columnas.length < 3) {
+        mensaje('ventas-msg', 'El archivo no tiene filas o tiene menos de 3 columnas.', 'error');
+        return;
+      }
+      // Sin ninguna columna de fechas no es un historial de ventas: probablemente es el inventario.
+      const deFecha = columnasDeFecha(columnas, r.data);
+      if (deFecha.length === 0) {
+        $('ventas-mapeo').classList.add('oculto');
+        $('ventas-archivo').value = '';
+        mensaje('ventas-msg', `"${archivo.name}" no tiene ninguna columna de fechas, así que no se puede usar para predecir. ` +
+          '¿Es tu inventario? Súbelo en "2. Subir mi inventario".', 'error');
+        return;
+      }
+      csvVentas = r.data;
+      pintarPreview('ventas-preview', columnas, r.data);
+      pintarOpciones('map-fecha', deFecha, ['fecha', 'date', 'dia', 'day']);   // solo columnas con fechas
+      if (!$('map-fecha').value) $('map-fecha').value = deFecha[0];
+      pintarOpciones('map-producto', columnas, ['stockcode', 'producto', 'product', 'sku', 'codigo', 'referencia', 'articulo', 'item']);
+      pintarOpciones('map-unidades', columnas, ['unidades', 'cantidad', 'quantity', 'qty', 'units']);
+      pintarOpciones('map-descripcion', columnas, ['descripcion', 'description', 'nombre', 'name'], true);
+      // adivina el formato de fecha mirando la primera fila
+      const primera = String(r.data[0][$('map-fecha').value] ?? '');
+      $('map-formato').value = /^\d{4}[-/.]/.test(primera) ? 'ymd' : 'dmy';
+      $('ventas-mapeo').classList.remove('oculto');
+      mensaje('ventas-msg', `${r.data.length.toLocaleString('es-ES')} filas leídas. Revisa las columnas y pulsa "Subir ventas".`);
+    }
+
+    async function subirVentas() {
+      const colFecha = $('map-fecha').value, colProd = $('map-producto').value;
+      const colUds = $('map-unidades').value, colDesc = $('map-descripcion').value;
+      const formato = $('map-formato').value;
+      const semanas = new Map();   // "producto|semana" -> {producto, descripcion, semana, unidades}
+      let malFecha = 0, malUnidades = 0, sinProducto = 0;
+
+      for (const fila of csvVentas) {
+        const producto = String(fila[colProd] ?? '').trim();
+        const fecha = aFecha(fila[colFecha] ?? '', formato);
+        const unidades = aNumero(fila[colUds]);
+        if (!producto) { sinProducto++; continue; }
+        if (!fecha) { malFecha++; continue; }
+        if (!(unidades > 0)) { malUnidades++; continue; }   // devoluciones, ceros o texto: fuera
+        const semana = lunes(fecha);
+        const clave = producto + '|' + semana;
+        if (!semanas.has(clave)) {
+          semanas.set(clave, { producto, semana, unidades: 0,
+            descripcion: colDesc ? String(fila[colDesc] ?? '').trim() || null : null });
+        }
+        semanas.get(clave).unidades += unidades;
+      }
+
+      const filas = [...semanas.values()].map((s) => ({
+        user_id: sesion.user.id, producto: s.producto, descripcion: s.descripcion,
+        semana: s.semana, unidades: Math.round(s.unidades) }));
+      const validas = csvVentas.length - malFecha - malUnidades - sinProducto;
+      if (filas.length === 0) {
+        mensaje('ventas-msg', `Ninguna fila válida. Fechas no válidas: ${malFecha}. ` +
+          `Unidades ≤ 0 o no numéricas: ${malUnidades}. ¿Has elegido bien las columnas y el formato de fecha?`, 'error');
+        return;
+      }
+
+      $('btn-subir-ventas').disabled = true;
+      mensaje('ventas-msg', `Subiendo ${filas.length.toLocaleString('es-ES')} semanas de ventas...`);
+      try {
+        await guardarEnLotes('ventas_empresa', filas, 'user_id,producto,semana');
+        mensaje('ventas-msg',
+          `Listo: ${validas.toLocaleString('es-ES')} filas válidas → ${filas.length.toLocaleString('es-ES')} semanas de ` +
+          `${new Set(filas.map((f) => f.producto)).size} productos. Descartadas: ${malFecha} por fecha, ` +
+          `${malUnidades} por unidades ≤ 0 o no numéricas, ${sinProducto} sin producto.`, 'bien');
+        $('ventas-mapeo').classList.add('oculto');
+        $('ventas-archivo').value = '';
+        cargarResumen();
+      } catch (e) {
+        mensaje('ventas-msg', 'Error al guardar: ' + e.message, 'error');
+      } finally {
+        $('btn-subir-ventas').disabled = false;
+      }
+    }
+
+    // Copia a mi cuenta las ventas reales de Online Retail II (tabla pública ventas_semanales).
+    async function cargarEjemplo() {
+      $('btn-ejemplo').disabled = true;
+      mensaje('ejemplo-msg', 'Copiando datos de ejemplo...');
+      try {
+        const publicas = await leerTodo(() => supabase.from('ventas_semanales')
+          .select('stock_code, descripcion, semana, unidades').order('id'));
+        const filas = publicas.map((v) => ({ user_id: sesion.user.id, producto: v.stock_code,
+          descripcion: v.descripcion, semana: v.semana, unidades: v.unidades }));
+        await guardarEnLotes('ventas_empresa', filas, 'user_id,producto,semana');
+        mensaje('ejemplo-msg', `Copiadas ${filas.length.toLocaleString('es-ES')} semanas de ventas reales.`, 'bien');
+        cargarResumen();
+      } catch (e) {
+        mensaje('ejemplo-msg', 'Error: ' + e.message, 'error');
+      } finally {
+        $('btn-ejemplo').disabled = false;
+      }
+    }
+
+    // ================= MIS DATOS: subir inventario =================
+
+    let csvInv = null;
+
+    async function elegirArchivoInv() {
+      const archivo = $('inv-archivo').files[0];
+      if (!archivo) return;
+      const r = await leerCsv(archivo);
+      const columnas = r.meta.fields || [];
+      if (r.data.length === 0 || columnas.length < 5) {
+        mensaje('inv-subida-msg', 'El archivo no tiene filas o tiene menos de 5 columnas.', 'error');
+        return;
+      }
+      csvInv = r.data;
+      pintarPreview('inv-preview', columnas, r.data);
+      pintarOpciones('map-inv-producto', columnas, ['producto', 'stockcode', 'product', 'sku', 'codigo', 'referencia', 'articulo']);
+      pintarOpciones('map-inv-stock', columnas, ['stock', 'existencias', 'onhand']);
+      pintarOpciones('map-inv-plazo', columnas, ['plazo', 'leadtime', 'entrega']);
+      pintarOpciones('map-inv-coste-pedido', columnas, ['costepedido', 'pedido', 'ordercost']);
+      pintarOpciones('map-inv-coste-almacen', columnas, ['costealmacen', 'almacen', 'holding']);
+      $('inv-mapeo').classList.remove('oculto');
+      // Un inventario puede tener una fecha (la del recuento), así que solo avisamos, no bloqueamos.
+      const deFecha = columnasDeFecha(columnas, r.data);
+      mensaje('inv-subida-msg', deFecha.length
+        ? `Ojo: "${archivo.name}" tiene fechas (columna ${deFecha[0]}). Si es tu historial de ventas, súbelo en ` +
+          '"1. Subir mis ventas". Si es tu inventario, revisa las columnas y pulsa "Subir inventario".'
+        : `${r.data.length} filas leídas. Revisa las columnas y pulsa "Subir inventario".`, deFecha.length ? 'error' : '');
+    }
+
+    async function subirInventario() {
+      const c = { producto: $('map-inv-producto').value, stock: $('map-inv-stock').value,
+        plazo: $('map-inv-plazo').value, pedido: $('map-inv-coste-pedido').value,
+        almacen: $('map-inv-coste-almacen').value };
+      const filas = [], errores = [];
+      csvInv.forEach((f, i) => {
+        const fila = {
+          user_id: sesion.user.id,
+          producto: String(f[c.producto] ?? '').trim(),
+          stock_actual: aNumero(f[c.stock]),
+          plazo_entrega_semanas: aNumero(f[c.plazo]),
+          coste_pedido: aNumero(f[c.pedido]),
+          coste_almacen_unidad_semana: aNumero(f[c.almacen]),
+          es_ejemplo: $('map-inv-ejemplo').checked,   // la empresa dice si son reales o de ejemplo
+        };
+        const ok = fila.producto && Number.isInteger(fila.stock_actual) && fila.stock_actual >= 0
+          && Number.isInteger(fila.plazo_entrega_semanas) && fila.plazo_entrega_semanas > 0
+          && fila.coste_pedido >= 0 && fila.coste_almacen_unidad_semana >= 0;
+        if (ok) filas.push(fila); else errores.push(i + 2);   // +2: cabecera y empezar en 1
+      });
+      if (filas.length === 0) {
+        mensaje('inv-subida-msg', 'Ninguna fila válida. Stock y plazo deben ser enteros (plazo > 0) y los costes, números ≥ 0.', 'error');
+        return;
+      }
+      $('btn-subir-inv').disabled = true;
+      try {
+        await guardarEnLotes('inventario', filas, 'user_id,producto');
+        mensaje('inv-subida-msg', `Listo: ${filas.length} productos guardados.` +
+          (errores.length ? ` Filas descartadas (número de línea): ${errores.slice(0, 20).join(', ')}${errores.length > 20 ? '...' : ''}.` : ''), 'bien');
+        $('inv-mapeo').classList.add('oculto');
+        $('inv-archivo').value = '';
+        cargarInventario();
+      } catch (e) {
+        mensaje('inv-subida-msg', 'Error al guardar: ' + e.message, 'error');
+      } finally {
+        $('btn-subir-inv').disabled = false;
+      }
+    }
+
+    // ================= MIS DATOS: resumen =================
+
+    // No hace falta filtrar por usuario: la RLS solo devuelve mis filas.
+    async function cargarResumen() {
+      const cuerpo = $('resumen-cuerpo');
+      cuerpo.replaceChildren();
+      let filas;
+      try {
+        filas = await leerTodo(() => supabase.from('ventas_empresa')
+          .select('producto, descripcion, semana, unidades').order('id'));
+      } catch (e) { mensaje('resumen-msg', 'Error: ' + e.message, 'error'); return; }
+
+      const porProducto = new Map();
+      for (const v of filas) {
+        const p = porProducto.get(v.producto) || { descripcion: v.descripcion, semanas: 0, desde: v.semana, hasta: v.semana, unidades: 0 };
+        p.semanas++; p.unidades += v.unidades;
+        if (v.semana < p.desde) p.desde = v.semana;
+        if (v.semana > p.hasta) p.hasta = v.semana;
+        porProducto.set(v.producto, p);
+      }
+      mensaje('resumen-msg', filas.length === 0
+        ? 'Todavía no has subido ventas.'
+        : `${porProducto.size} productos, ${filas.length.toLocaleString('es-ES')} filas semanales.`);
+
+      const lista = $('lista-productos');
+      lista.replaceChildren();
+      for (const [producto, p] of [...porProducto].sort((a, b) => b[1].unidades - a[1].unidades)) {
+        const tr = document.createElement('tr');
+        celda(tr, producto);
+        celda(tr, p.descripcion || '');
+        celda(tr, p.semanas, 'num');
+        celda(tr, fechaEs(p.desde));
+        celda(tr, fechaEs(p.hasta));
+        celda(tr, fmt(p.unidades), 'num');
+        cuerpo.appendChild(tr);
+        lista.appendChild(new Option(p.descripcion ? `${producto} · ${p.descripcion}` : producto, producto));
+      }
+    }
+
+    async function borrarVentas() {
+      if (!confirm('¿Borrar TODAS tus ventas? No se puede deshacer.')) return;
+      const { error } = await supabase.from('ventas_empresa').delete().eq('user_id', sesion.user.id);
+      mensaje('resumen-msg', error ? 'Error: ' + error.message : 'Ventas borradas.', error ? 'error' : 'bien');
+      cargarResumen();
+    }
+
+    // ================= INVENTARIO =================
+
     async function cargarInventario() {
-      const { data, error } = await supabase
-        .from('inventario')
-        .select('id, stock_code, stock_actual, plazo_entrega_semanas, coste_pedido, coste_almacen_unidad_semana, es_ejemplo')
-        .order('stock_code');
+      const { data, error } = await supabase.from('inventario')
+        .select('id, producto, stock_actual, plazo_entrega_semanas, coste_pedido, coste_almacen_unidad_semana, es_ejemplo')
+        .order('producto');
       const cuerpo = $('inv-cuerpo');
       cuerpo.replaceChildren();
-      if (error) { $('inv-msg').textContent = 'Error: ' + error.message; return; }
-      if (data.length === 0) $('inv-msg').textContent = 'Todavía no tienes productos en tu inventario.';
+      if (error) { mensaje('inv-msg', 'Error: ' + error.message, 'error'); return; }
+      mensaje('inv-msg', data.length === 0 ? 'Todavía no tienes productos en tu inventario.' : '');
       for (const fila of data) {
         const tr = document.createElement('tr');
-        celda(tr, fila.stock_code);
-        celda(tr, nombres[fila.stock_code] || '');
-        celda(tr, fila.stock_actual, 'num');
+        celda(tr, fila.producto);
+        celda(tr, fmt(fila.stock_actual), 'num');
         celda(tr, fila.plazo_entrega_semanas, 'num');
         celda(tr, fila.coste_pedido, 'num');
         celda(tr, fila.coste_almacen_unidad_semana, 'num');
         celda(tr, fila.es_ejemplo ? 'Sí' : 'No');
         const acciones = celda(tr, '');
-        const editar = document.createElement('button');
-        editar.textContent = 'Editar';
-        editar.className = 'secundario';
+        const editar = el('button', 'secundario', 'Editar');
         editar.onclick = () => rellenarFormulario(fila);
-        const borrar = document.createElement('button');
-        borrar.textContent = 'Borrar';
-        borrar.className = 'peligro';
+        const borrar = el('button', 'peligro', 'Borrar');
         borrar.onclick = () => borrarFila(fila.id);
         acciones.append(editar, ' ', borrar);
         cuerpo.appendChild(tr);
@@ -236,7 +1161,7 @@
     }
 
     function rellenarFormulario(fila) {
-      $('inv-producto').value = fila.stock_code;
+      $('inv-producto').value = fila.producto;
       $('inv-stock').value = fila.stock_actual;
       $('inv-plazo').value = fila.plazo_entrega_semanas;
       $('inv-coste-pedido').value = fila.coste_pedido;
@@ -244,40 +1169,85 @@
       $('inv-ejemplo').checked = fila.es_ejemplo;
     }
 
-    // upsert: si el producto ya está en mi inventario lo actualiza; si no, lo crea
-    // (la tabla tiene unique (user_id, stock_code)).
-    async function guardar(evento) {
+    // upsert: si el producto ya está en mi inventario lo actualiza; si no, lo crea.
+    async function guardarFila(evento) {
       evento.preventDefault();
       const { error } = await supabase.from('inventario').upsert({
         user_id: sesion.user.id,
-        stock_code: $('inv-producto').value,
+        producto: $('inv-producto').value.trim(),
         stock_actual: Number($('inv-stock').value),
         plazo_entrega_semanas: Number($('inv-plazo').value),
         coste_pedido: Number($('inv-coste-pedido').value),
         coste_almacen_unidad_semana: Number($('inv-coste-almacen').value),
         es_ejemplo: $('inv-ejemplo').checked,
-      }, { onConflict: 'user_id,stock_code' });
-      $('inv-msg').textContent = error ? 'Error: ' + error.message : 'Guardado.';
+      }, { onConflict: 'user_id,producto' });
+      mensaje('inv-msg', error ? 'Error: ' + error.message : 'Guardado.', error ? 'error' : 'bien');
       if (!error) cargarInventario();
     }
 
     async function borrarFila(id) {
       if (!confirm('¿Borrar este producto de tu inventario?')) return;
       const { error } = await supabase.from('inventario').delete().eq('id', id);
-      $('inv-msg').textContent = error ? 'Error: ' + error.message : 'Borrado.';
+      mensaje('inv-msg', error ? 'Error: ' + error.message : 'Borrado.', error ? 'error' : 'bien');
       if (!error) cargarInventario();
     }
 
-    // ---------- Arranque ----------
+    // Inventario de ejemplo para ver el panel funcionando. Valores INVENTADOS (es_ejemplo = true):
+    // stock = media de las últimas 8 semanas × (1, 3 o 6 semanas, por turnos) para que salgan
+    // productos en rojo, naranja y verde; plazo 2 semanas; coste de pedido 50; almacén 0,01 por ud. y semana.
+    async function crearInventarioEjemplo() {
+      $('btn-inv-ejemplo').disabled = true;
+      try {
+        const ventas = await leerTodo(() => supabase.from('ventas_empresa')
+          .select('producto, semana, unidades').order('producto').order('semana'));
+        const { data: actual } = await supabase.from('inventario').select('producto');
+        const yaTiene = new Set((actual || []).map((i) => i.producto));
+        const porProducto = new Map();
+        for (const v of ventas) {
+          if (!porProducto.has(v.producto)) porProducto.set(v.producto, []);
+          porProducto.get(v.producto).push(v.unidades);
+        }
+        const semanasCobertura = [1, 3, 6];
+        const filas = [...porProducto].filter(([p]) => !yaTiene.has(p)).map(([producto, uds], i) => {
+          const ultimas = uds.slice(-SEMANAS_MEDIA);
+          const media = ultimas.reduce((a, b) => a + b, 0) / ultimas.length;
+          return { user_id: sesion.user.id, producto,
+            stock_actual: Math.round(media * semanasCobertura[i % 3]),
+            plazo_entrega_semanas: 2, coste_pedido: 50, coste_almacen_unidad_semana: 0.01, es_ejemplo: true };
+        });
+        if (filas.length === 0) { mensaje('inv-msg', 'Todos tus productos con ventas ya tienen inventario.'); return; }
+        await guardarEnLotes('inventario', filas, 'user_id,producto');
+        mensaje('inv-msg', `Creado inventario de ejemplo para ${filas.length} productos (valores inventados).`, 'bien');
+        cargarInventario();
+      } catch (e) {
+        mensaje('inv-msg', 'Error: ' + e.message, 'error');
+      } finally {
+        $('btn-inv-ejemplo').disabled = false;
+      }
+    }
 
-    $('btn-filtrar').onclick = cargarVentas;
+    // ================= Arranque =================
+
+    for (const b of document.querySelectorAll('nav button')) b.onclick = () => mostrarPestana(b.dataset.pestana);
+    $('logo').onclick = () => mostrarVista('inicio');
+    $('btn-principal').onclick = empezar;
+    document.querySelectorAll('.empezar').forEach((b) => (b.onclick = empezar));
+    $('btn-cerrar-login').onclick = cerrarLogin;
+    $('modal-login').onclick = (e) => { if (e.target.id === 'modal-login') cerrarLogin(); };   // clic fuera
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarLogin(); });
+    cargarDemo();
     $('btn-entrar').onclick = entrar;
     $('btn-registrar').onclick = registrar;
     $('btn-salir').onclick = () => supabase.auth.signOut();
-    $('form-inventario').onsubmit = guardar;
+    $('ventas-archivo').onchange = elegirArchivoVentas;
+    $('btn-subir-ventas').onclick = subirVentas;
+    $('btn-ejemplo').onclick = cargarEjemplo;
+    $('inv-archivo').onchange = elegirArchivoInv;
+    $('btn-subir-inv').onclick = subirInventario;
+    $('btn-borrar-ventas').onclick = borrarVentas;
+    $('form-inventario').onsubmit = guardarFila;
+    $('btn-inv-ejemplo').onclick = crearInventarioEjemplo;
 
-    await cargarProductos();
-    await cargarVentas();
     const { data } = await supabase.auth.getSession();
     pintarSesion(data.session);
     supabase.auth.onAuthStateChange((_evento, nuevaSesion) => pintarSesion(nuevaSesion));
