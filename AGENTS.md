@@ -16,11 +16,11 @@ ningún pedido se ejecuta sin autorización humana.
 
 ## Carpetas
 - `web/`: página pública en HTML estático, publicada en Vercel (Root Directory `web`).
-- `datos/`: CSV preparado (20 productos, ventas semanales, sin Customer ID).
-- `sql/`: SQL de Supabase (sesión 2).
-- `api/`: modelo scikit-learn + FastAPI en Render (sesión 3).
-- `mcp/`: servidor MCP (sesión 4).
-- `agente/`: agente y avisos por Telegram (sesiones 5 y 6).
+- `datos/`: `ventas_semanales.csv` (20 productos, demo), `entrenamiento.csv` (261), `ficticios/` (inventados).
+- `scripts/`: generan los CSV. `sql/`: SQL de Supabase (sesión 2).
+- `modelo/`: `entrenar.py`, `pistas.py`, `modelo.joblib` (scikit-learn; entorno `.venv`).
+- `api/`: FastAPI en Render que carga el modelo (sesión 3).
+- `mcp/`: servidor MCP (sesión 4). `agente/`: agente y avisos por Telegram (sesiones 5 y 6).
 
 ## Reglas
 - En español. Toda cifra sale de código ejecutado, nunca de memoria.

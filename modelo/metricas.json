@@ -1,0 +1,18 @@
+{
+  "20 productos de la demo": {
+    "modelo": 244.8,
+    "media8": 258.7,
+    "semana_pasada": 316.1,
+    "mejora_vs_media8_%": 5.4,
+    "productos_donde_gana": "15 de 20",
+    "venta_media_semanal": 510.3
+  },
+  "261 productos": {
+    "modelo": 60.9,
+    "media8": 66.5,
+    "semana_pasada": 80.8,
+    "mejora_vs_media8_%": 8.4,
+    "productos_donde_gana": "193 de 261",
+    "venta_media_semanal": 113.8
+  }
+}
