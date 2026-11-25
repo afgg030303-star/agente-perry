@@ -1,0 +1,10 @@
+DATOS FICTICIOS para probar Agente Perry con distintos formatos de archivo.
+No son datos reales de ninguna empresa. No usarlos como resultado del proyecto.
+
+Generados con scripts/generar_ficticios.py (semilla 42):
+  python scripts/generar_ficticios.py datos/ficticios
+
+Empresas inventadas: autopartes (ERP en inglés), ferretería (Excel español con ;),
+panadería (TPV con fechas MM/DD/AAAA) y un archivo con errores a propósito.
+
+Los datos reales del proyecto están en datos/ventas_semanales.csv (Online Retail II, UCI, CC BY 4.0).

@@ -1,0 +1,6 @@
+Product,Stock,Lead time,Order cost,Holding cost
+Baguette,300,1,15,0.1
+Croissant,150,1,15,0.12
+Roscón de Reyes,0,2,20,0.4
+Pan integral,40,1,15,0.08
+Magdalenas (pack 6),120,1,15,0.05
