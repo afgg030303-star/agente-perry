@@ -747,6 +747,7 @@
       };
       if (r.requiereHistorial || !inv) return r;
 
+      const media = r.media;   // consumo previsto por semana (modelo, o media de 8 semanas si no responde)
       const plazo = inv.plazo_entrega_semanas;
       r.stockSeguridad = Z_SERVICIO * desviacion * Math.sqrt(plazo);
       r.puntoPedido = media * plazo + r.stockSeguridad;              // ROP
@@ -864,12 +865,19 @@
         }));
       }
 
-      analisis = productos.map((p) => analizar(
-        p.producto, p.descripcion, p.serie, invPorProducto.get(p.producto), hoy, predicciones.get(p.producto),
-      ));
-      const orden = { rojo: 0, naranja: 1, verde: 2, gris: 3 };
-      analisis.sort((a, b) => orden[a.estado] - orden[b.estado] || (a.cobertura ?? 0) - (b.cobertura ?? 0));
-      pintarPanel(hoy);
+      try {
+        analisis = productos.map((p) => analizar(
+          p.producto, p.descripcion, p.serie, invPorProducto.get(p.producto), hoy, predicciones.get(p.producto),
+        ));
+        const orden = { rojo: 0, naranja: 1, verde: 2, gris: 3 };
+        analisis.sort((a, b) => orden[a.estado] - orden[b.estado] || (a.cobertura ?? 0) - (b.cobertura ?? 0));
+        pintarPanel(hoy);
+      } catch (e) {
+        // Un error de cálculo nunca debe dejar el panel congelado en "Despertando...": se dice cuál es.
+        console.error(e);
+        mensaje('panel-msg', 'Error al calcular el panel: ' + e.message, 'error');
+        return;
+      }
       const sinHistorial = analisis.filter((a) => a.requiereHistorial).length;
       const faltan = sinHistorial ? ` ${sinHistorial} producto(s) sin 8 semanas de historial suficiente.` : '';
       if (provisional) {
