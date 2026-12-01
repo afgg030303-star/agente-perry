@@ -328,10 +328,11 @@
             <div class="contador"><b id="n-rojo">0</b>🔴 Pedir ya</div>
             <div class="contador"><b id="n-naranja">0</b>🟠 Pedir pronto</div>
             <div class="contador"><b id="n-verde">0</b>🟢 OK</div>
-            <div class="contador"><b id="n-gris">0</b>⚪ Sin inventario</div>
+            <div class="contador"><b id="n-gris">0</b>⚪ Sin inventario / historial insuficiente</div>
           </div>
-          <p class="aviso">Estimación con regla estadística: consumo previsto = media de las últimas 8 semanas.
-            En la sesión 3 la sustituye el modelo de machine learning.</p>
+          <p class="aviso">El modelo estima el consumo de la próxima semana. Para calcular el punto de pedido y la
+            proyección, se supone que ese consumo semanal se mantiene estable; el stock de seguridad usa la
+            variabilidad de las últimas 8 semanas.</p>
         </section>
 
         <section>
@@ -478,9 +479,10 @@
     const SUPABASE_URL = 'https://qmdhgytdlrrnizolpuyz.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_3NYKbhcC50W55sPcz4RwHg_SLw1SelH';
     const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+    const API_MODELO_URL = 'https://agente-perry.onrender.com';
 
-    // Parámetros de la regla estadística (hasta que llegue el modelo en la S3).
-    const SEMANAS_MEDIA = 8;        // consumo previsto = media de las últimas 8 semanas
+    // Parámetros de la estimación y del stock de seguridad.
+    const SEMANAS_MEDIA = 8;        // historial usado para medir la variabilidad
     const Z_SERVICIO = 1.65;        // stock de seguridad para cubrir el 95 % de las semanas
     const SEMANAS_CALENDARIO = 12;  // horizonte del calendario
 
@@ -730,13 +732,20 @@
 
     // Para un producto: consumo previsto, punto de pedido, cantidad, estado y semana de pedido.
     //   serie: [{semana, unidades}] ordenada; inv: fila de inventario o undefined; hoy: lunes AAAA-MM-DD
-    function analizar(producto, descripcion, serie, inv, hoy) {
+    function analizar(producto, descripcion, serie, inv, hoy, prediccion) {
       const ultimas = serie.slice(-SEMANAS_MEDIA).map((s) => s.unidades);
       const n = ultimas.length;
-      const media = ultimas.reduce((a, b) => a + b, 0) / n;
-      const desviacion = n > 1 ? Math.sqrt(ultimas.reduce((a, b) => a + (b - media) ** 2, 0) / (n - 1)) : 0;
-      const r = { producto, descripcion, serie, inv, media, desviacion, estado: 'gris' };
-      if (!inv) return r;
+      const mediaHistorica = ultimas.reduce((a, b) => a + b, 0) / n;
+      const desviacion = n > 1
+        ? Math.sqrt(ultimas.reduce((a, b) => a + (b - mediaHistorica) ** 2, 0) / (n - 1)) : 0;
+      const r = {
+        producto, descripcion, serie, inv, desviacion,
+        media: prediccion?.unidades_previstas ?? null,
+        notaModelo: prediccion?.nota ?? null,
+        requiereHistorial: !prediccion,
+        estado: 'gris',
+      };
+      if (r.requiereHistorial || !inv) return r;
 
       const plazo = inv.plazo_entrega_semanas;
       r.stockSeguridad = Z_SERVICIO * desviacion * Math.sqrt(plazo);
@@ -767,6 +776,38 @@
       return r;
     }
 
+    async function obtenerPredicciones(productos, semana) {
+      const predicciones = new Map();
+      for (let desde = 0; desde < productos.length; desde += 500) {
+        const lote = productos.slice(desde, desde + 500).map(({ producto, serie }) => ({
+          producto,
+          semana,
+          ventas: serie.slice(-260).map((s) => s.unidades),
+        }));
+        const respuesta = await fetch(`${API_MODELO_URL}/predict/lote`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ productos: lote }),
+          signal: AbortSignal.timeout(90000),   // Render gratis tarda ~1 min en despertar; más, se da por caído
+        });
+        if (!respuesta.ok) {
+          const detalle = await respuesta.text();
+          throw new Error(`La API respondió HTTP ${respuesta.status}${detalle ? `: ${detalle}` : ''}`);
+        }
+        const resultado = await respuesta.json();
+        if (!Array.isArray(resultado.predicciones) || resultado.predicciones.length !== lote.length) {
+          throw new Error('La API devolvió una respuesta de predicciones incompleta.');
+        }
+        for (const prediccion of resultado.predicciones) {
+          if (typeof prediccion.producto !== 'string' || !Number.isFinite(prediccion.unidades_previstas)) {
+            throw new Error('La API devolvió una predicción con un formato no válido.');
+          }
+          predicciones.set(prediccion.producto, prediccion);
+        }
+      }
+      return predicciones;
+    }
+
     async function cargarPanel() {
       mensaje('panel-msg', 'Calculando...');
       let ventas, inventario;
@@ -794,17 +835,51 @@
         porProducto.get(v.producto).semanas.set(v.semana, v.unidades);
       }
       const invPorProducto = new Map((inventario || []).map((i) => [i.producto, i]));
-      analisis = [];
+      const productos = [];
       for (const [producto, p] of porProducto) {
         const primera = [...p.semanas.keys()].sort()[0];
         const serie = [];
         for (let s = primera; s <= ultima; s = masSemanas(s, 1)) serie.push({ semana: s, unidades: p.semanas.get(s) ?? 0 });
-        analisis.push(analizar(producto, p.descripcion, serie, invPorProducto.get(producto), hoy));
+        productos.push({ producto, descripcion: p.descripcion, serie });
       }
+
+      const elegibles = productos.filter((p) => p.serie.length >= SEMANAS_MEDIA);
+      let predicciones;
+      let provisional = null;   // motivo si se usa la red de seguridad
+      try {
+        if (elegibles.length) {
+          mensaje('panel-msg', 'Despertando el modelo de Render; la primera consulta puede tardar hasta un minuto...');
+          predicciones = await obtenerPredicciones(elegibles, hoy);
+        } else {
+          predicciones = new Map();
+        }
+      } catch (e) {
+        // Red de seguridad: si el modelo no responde, el panel no se queda vacío.
+        // Estimación provisional = media de las últimas 8 semanas (la regla que el modelo mejora un 5,4 %).
+        provisional = e.name === 'TimeoutError' ? 'no ha respondido en 90 segundos' : e.message;
+        predicciones = new Map(elegibles.map(({ producto, serie }) => {
+          const ultimas = serie.slice(-SEMANAS_MEDIA).map((s) => s.unidades);
+          return [producto, { producto, unidades_previstas: ultimas.reduce((a, b) => a + b, 0) / ultimas.length,
+            nota: 'Estimación provisional: media de 8 semanas (el modelo no respondió).' }];
+        }));
+      }
+
+      analisis = productos.map((p) => analizar(
+        p.producto, p.descripcion, p.serie, invPorProducto.get(p.producto), hoy, predicciones.get(p.producto),
+      ));
       const orden = { rojo: 0, naranja: 1, verde: 2, gris: 3 };
       analisis.sort((a, b) => orden[a.estado] - orden[b.estado] || (a.cobertura ?? 0) - (b.cobertura ?? 0));
       pintarPanel(hoy);
-      mensaje('panel-msg', `Semana actual: ${fechaEs(hoy)} (la siguiente a tu última semana con ventas).`);
+      const sinHistorial = analisis.filter((a) => a.requiereHistorial).length;
+      const faltan = sinHistorial ? ` ${sinHistorial} producto(s) sin 8 semanas de historial suficiente.` : '';
+      if (provisional) {
+        mensaje('panel-msg', `Semana actual: ${fechaEs(hoy)}. ⚠️ El modelo no responde (${provisional}): ` +
+          `estimación provisional con la media de 8 semanas. Recarga en un minuto para usar el modelo.` + faltan, 'error');
+      } else {
+        mensaje('panel-msg', elegibles.length
+          ? `Semana actual: ${fechaEs(hoy)}. Predicción del modelo aplicada.` + faltan
+          : `No hay productos con las ${SEMANAS_MEDIA} semanas de historial que necesita el modelo.`);
+      }
     }
 
     // ================= PANEL: lo que se ve =================
@@ -823,19 +898,27 @@
       cont.replaceChildren();
       for (const a of analisis) {
         const t = el('div', 'tarjeta ' + a.estado);
-        t.appendChild(el('span', 'estado ' + a.estado, TEXTO_ESTADO[a.estado]));
+        t.appendChild(el('span', 'estado ' + a.estado,
+          a.requiereHistorial ? '⚪ Historial insuficiente' : TEXTO_ESTADO[a.estado]));
         t.appendChild(el('h4', '', a.producto));
         t.appendChild(el('div', 'desc', a.descripcion || ''));
         const dl = el('dl');
         const dato = (k, v) => { dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', v)); };
-        dato('Consumo previsto/sem.', fmt(a.media));
-        if (a.inv) {
+        if (a.requiereHistorial) {
+          dato('Consumo previsto/sem.', 'No disponible');
+          dato('Historial', `El modelo necesita ${SEMANAS_MEDIA} semanas; hay ${a.serie.length}.`);
+          dato('Stock', a.inv ? fmt(a.inv.stock_actual) + (a.inv.es_ejemplo ? ' (ejemplo)' : '') : 'añádelo en Inventario');
+        } else {
+          dato('Consumo previsto/sem.', fmt(a.media));
+          if (a.notaModelo) dato('Aviso del modelo', a.notaModelo);
+        }
+        if (!a.requiereHistorial && a.inv) {
           dato('Stock', fmt(a.inv.stock_actual) + (a.inv.es_ejemplo ? ' (ejemplo)' : ''));
           dato('Cobertura', isFinite(a.cobertura) ? a.cobertura.toFixed(1) + ' sem.' : '—');
           dato('Punto de pedido', fmt(a.puntoPedido));
           dato('Pedir la semana del', a.semanaPedido ? fechaEs(a.semanaPedido) : 'más de 1 año');
           dato('Cantidad recomendada', fmt(a.cantidad));
-        } else {
+        } else if (!a.requiereHistorial) {
           dato('Stock', 'añádelo en Inventario');
         }
         t.appendChild(dl);
@@ -879,7 +962,7 @@
         data: [...historia.map((s) => s.unidades), ...vacios(futuro.length)],
         backgroundColor: '#98a2b3',
       }];
-      if (a.inv) {
+      if (a.inv && !a.requiereHistorial) {
         datasets.push({
           type: 'line', label: 'Stock previsto', yAxisID: 'stock',
           data: [...vacios(historia.length), ...futuro.map((s) => Math.round(s.stock))],
@@ -890,10 +973,14 @@
           borderColor: '#d92d20', borderDash: [6, 4], pointRadius: 0,
         });
         $('ficha-explicacion').textContent =
-          `Consumo previsto ${fmt(a.media)} uds./semana (media de las últimas ${SEMANAS_MEDIA}), ` +
-          `desviación ${fmt(a.desviacion)}. Plazo ${a.inv.plazo_entrega_semanas} sem. → punto de pedido ` +
+          `Consumo previsto ${fmt(a.media)} uds./semana (modelo; se mantiene constante para planificar), ` +
+          `desviación histórica ${fmt(a.desviacion)}. Plazo ${a.inv.plazo_entrega_semanas} sem. → punto de pedido ` +
           `${fmt(a.media)} × ${a.inv.plazo_entrega_semanas} + stock de seguridad ${fmt(a.stockSeguridad)} = ${fmt(a.puntoPedido)}. ` +
-          (a.semanaPedido ? `El stock previsto baja de ese punto la semana del ${fechaEs(a.semanaPedido)}.` : '');
+          (a.semanaPedido ? `El stock previsto baja de ese punto la semana del ${fechaEs(a.semanaPedido)}.` : '') +
+          (a.notaModelo ? ` ${a.notaModelo}` : '');
+      } else if (a.requiereHistorial) {
+        $('ficha-explicacion').textContent =
+          `Historial insuficiente: el modelo necesita al menos ${SEMANAS_MEDIA} semanas y este producto tiene ${a.serie.length}.`;
       } else {
         $('ficha-explicacion').textContent = 'Sin inventario: añade stock y plazo en la pestaña Inventario para ver la proyección.';
       }
@@ -904,7 +991,7 @@
           maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
           scales: {
             ventas: { position: 'left', beginAtZero: true, title: { display: true, text: 'Ventas (uds./semana)' } },
-            stock: { position: 'right', beginAtZero: true, display: !!a.inv, grid: { drawOnChartArea: false },
+            stock: { position: 'right', beginAtZero: true, display: !!a.inv && !a.requiereHistorial, grid: { drawOnChartArea: false },
                      title: { display: true, text: 'Stock (uds.)' } },
           },
         },
