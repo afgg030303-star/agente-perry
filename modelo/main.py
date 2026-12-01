@@ -9,6 +9,7 @@ El usuario no conoce las "pistas" del modelo; conoce sus ventas semanales. La AP
 ese historial y calcula las pistas con pistas.py, igual que en el entrenamiento.
 """
 import json
+from contextlib import asynccontextmanager                         # MCP 1
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -19,13 +20,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 from pistas import construir_pistas
+from servidor_mcp import app_mcp, mcp                              # MCP 2
 
 AQUI = Path(__file__).resolve().parent
 PAQUETE = joblib.load(AQUI / "modelo.joblib")          # se carga una sola vez, al arrancar
 METRICAS = json.loads((AQUI / "metricas.json").read_text(encoding="utf-8"))
 
-app = FastAPI(title="Agente Perry · modelo",
-              description="Predice las unidades de un producto la semana siguiente a partir de su historial semanal.")
+
+@asynccontextmanager                                               # MCP 3: arranca el gestor del MCP
+async def arranque(app):
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Agente Perry · modelo", lifespan=arranque,   # MCP 4
+              description="Predice las unidades de un producto la semana siguiente a partir de su historial semanal. "
+                          "En /mcp, el servidor MCP (con token).")
 
 # CORS: solo mi web de Vercel y localhost (cualquier puerto) pueden llamar desde el navegador.
 app.add_middleware(
@@ -113,3 +123,6 @@ def predict(h: Historial):
 @app.post("/predict/lote")
 def predict_lote(lote: Lote):
     return {"predicciones": predecir(lote.productos)}
+
+
+app.mount("/", app_mcp)                                            # MCP 5: la ÚLTIMA línea (si va antes, tapa /health y /predict)
