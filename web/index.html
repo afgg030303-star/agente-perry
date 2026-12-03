@@ -563,6 +563,21 @@
       return f.getUTCMonth() === m - 1 && f.getUTCDate() === d ? f : null;
     }
 
+    // Adivina el formato de una columna de fechas mirando TODAS las filas, no solo la primera:
+    // si algún valor tiene el segundo número > 12 (11/25/2024) es MM/DD; si es el primero (25/11/2024), DD/MM.
+    // Devuelve [formato, motivo]. Si todas son ambiguas (01/02/2025...), DD/MM, lo habitual en España.
+    function adivinarFormato(valores) {
+      const fechas = valores.map((v) => String(v ?? '').trim().split(/[\sT]/)[0]).filter(Boolean);
+      const conAnio = fechas.filter((f) => /^\d{4}[-/.]/.test(f)).length;
+      if (fechas.length && conAnio >= fechas.length * 0.8) return ['ymd', 'casi todas empiezan por el año'];
+      const otras = fechas.filter((f) => !/^\d{4}[-/.]/.test(f));
+      const ejemploMdy = otras.find((f) => Number(f.split(/[-/.]/)[1]) > 12);
+      const ejemploDmy = otras.find((f) => Number(f.split(/[-/.]/)[0]) > 12);
+      if (ejemploMdy && !ejemploDmy) return ['mdy', `hay fechas como ${ejemploMdy}: el mes va primero`];
+      if (ejemploDmy) return ['dmy', `hay fechas como ${ejemploDmy}: el día va primero`];
+      return ['dmy', 'todas las fechas son ambiguas: revisa que sea el formato correcto'];
+    }
+
     // Lunes de la semana de una fecha, como texto AAAA-MM-DD.
     function lunes(fecha) {
       const diasDesdeLunes = (fecha.getUTCDay() + 6) % 7;   // domingo=0 -> 6
@@ -1036,11 +1051,16 @@
       pintarOpciones('map-producto', columnas, ['stockcode', 'producto', 'product', 'sku', 'codigo', 'referencia', 'articulo', 'item']);
       pintarOpciones('map-unidades', columnas, ['unidades', 'cantidad', 'quantity', 'qty', 'units']);
       pintarOpciones('map-descripcion', columnas, ['descripcion', 'description', 'nombre', 'name'], true);
-      // adivina el formato de fecha mirando la primera fila
-      const primera = String(r.data[0][$('map-fecha').value] ?? '');
-      $('map-formato').value = /^\d{4}[-/.]/.test(primera) ? 'ymd' : 'dmy';
+      // Adivina el formato de fecha mirando todas las filas (y otra vez si se cambia la columna de fecha).
+      const detectar = () => {
+        const [formato, motivo] = adivinarFormato(r.data.map((f) => f[$('map-fecha').value]));
+        $('map-formato').value = formato;
+        mensaje('ventas-msg', `${r.data.length.toLocaleString('es-ES')} filas leídas. Formato de fecha detectado: ` +
+          `${$('map-formato').selectedOptions[0].textContent} (${motivo}). Revisa las columnas y pulsa "Subir ventas".`);
+      };
+      $('map-fecha').onchange = detectar;
+      detectar();
       $('ventas-mapeo').classList.remove('oculto');
-      mensaje('ventas-msg', `${r.data.length.toLocaleString('es-ES')} filas leídas. Revisa las columnas y pulsa "Subir ventas".`);
     }
 
     async function subirVentas() {
@@ -1070,6 +1090,15 @@
         user_id: sesion.user.id, producto: s.producto, descripcion: s.descripcion,
         semana: s.semana, unidades: Math.round(s.unidades) }));
       const validas = csvVentas.length - malFecha - malUnidades - sinProducto;
+      // Red de seguridad: si muchas fechas no son válidas, casi seguro que el formato está mal
+      // (y las que sí "valen" pueden estar leídas al revés). Con el formato equivocado falla más del
+      // 50 % (todas las de día > 12); unas pocas fechas sucias no deben bloquear la subida.
+      if (malFecha > csvVentas.length * 0.2) {
+        mensaje('ventas-msg', `No he subido nada: ${malFecha.toLocaleString('es-ES')} de ` +
+          `${csvVentas.length.toLocaleString('es-ES')} fechas no son válidas con el formato ` +
+          `${$('map-formato').selectedOptions[0].textContent}. Prueba con otro formato de fecha.`, 'error');
+        return;
+      }
       if (filas.length === 0) {
         mensaje('ventas-msg', `Ninguna fila válida. Fechas no válidas: ${malFecha}. ` +
           `Unidades ≤ 0 o no numéricas: ${malUnidades}. ¿Has elegido bien las columnas y el formato de fecha?`, 'error');
