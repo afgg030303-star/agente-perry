@@ -196,6 +196,8 @@ def predecir_consumo(
     Lee el historial real del producto y se lo pasa al modelo (boosting de scikit-learn). En el examen se
     equivocó de media unas 245 uds./semana en estos productos, un 5 % menos que repetir la media de las
     8 semanas anteriores: es una estimación, no una cifra exacta. Si la semana es pasada, compara con lo real.
+    Devuelve también variacion_vs_media8_pct: cuánto sube (+) o baja (-) la previsión respecto a la media de
+    las 8 semanas anteriores, en porcentaje y ya calculado.
     """
     objetivo = _fecha(semana, "semana") or (ULTIMA_SEMANA + timedelta(weeks=1))
     if objetivo.weekday() != 0:
@@ -232,6 +234,8 @@ def predecir_consumo(
         "semana": objetivo.isoformat(),
         "unidades_previstas": p["unidades_previstas"],
         "media_8_semanas_anteriores": p["media8"],
+        # Ya calculada para que la IA no tenga que dividir: -58.9 = un 58,9 % menos que la media de 8 semanas.
+        "variacion_vs_media8_pct": round((p["unidades_previstas"] / p["media8"] - 1) * 100, 1) if p["media8"] > 0 else None,
         "semanas_de_historial_usadas": len(antes),
         "aviso": "Estimación del modelo (error medio en el examen: ~245 uds./semana en estos productos).",
     }
