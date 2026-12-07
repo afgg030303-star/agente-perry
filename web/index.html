@@ -317,7 +317,28 @@
         <button data-pestana="panel" class="activa">Panel</button>
         <button data-pestana="datos">Mis datos</button>
         <button data-pestana="inventario">Inventario</button>
+        <button data-pestana="telegram">📱 Telegram</button>
       </nav>
+
+      <!-- ===================== TELEGRAM ===================== -->
+      <div id="pestana-telegram" class="oculto">
+        <section>
+          <h2>Habla con Agente Perry en Telegram</h2>
+          <p class="aviso">Vincula tu cuenta con el bot y pregúntale desde el móvil qué tienes que pedir: /pedir,
+            /resumen, /producto &lt;nombre&gt; o con tus palabras ("¿me voy a quedar sin croissants?").
+            El bot solo ve los datos de tu cuenta y no hace pedidos: tú decides.</p>
+          <p id="tg-estado" class="aviso"></p>
+          <div class="botones">
+            <button id="btn-tg-codigo">Conectar con Telegram</button>
+            <button id="btn-tg-desvincular" class="peligro oculto">Desvincular Telegram</button>
+          </div>
+          <div id="tg-codigo" class="oculto">
+            <p>Tu código (caduca en 15 minutos):</p>
+            <p style="font-size:1.6rem;font-weight:800;letter-spacing:.08em" id="tg-codigo-valor"></p>
+            <p class="aviso" id="tg-instrucciones"></p>
+          </div>
+        </section>
+      </div>
 
       <!-- ===================== PANEL ===================== -->
       <div id="pestana-panel">
@@ -648,6 +669,43 @@
         $('pestana-' + b.dataset.pestana).classList.toggle('oculto', b.dataset.pestana !== nombre);
       }
       if (nombre === 'panel') cargarPanel();
+      if (nombre === 'telegram') cargarTelegram();
+    }
+
+    // ================= Telegram: vincular el chat con la cuenta =================
+    // La web solo crea un código de un solo uso (15 minutos) y ve/borra su propio vínculo (RLS).
+    // Quien une el chat con la cuenta es la función bot-telegram, cuando le escriben /vincular <código>.
+    const BOT_USUARIO = 'AndresggBot';   // el usuario público del bot (no es secreto), sin @
+
+    async function cargarTelegram() {
+      $('tg-codigo').classList.add('oculto');
+      const { data, error } = await supabase.from('telegram_vinculos').select('vinculado_en').maybeSingle();
+      if (error) { mensaje('tg-estado', 'Error: ' + error.message, 'error'); return; }
+      const vinculado = !!data;
+      mensaje('tg-estado', vinculado
+        ? `✅ Tu cuenta está vinculada con Telegram desde el ${new Date(data.vinculado_en).toLocaleDateString('es-ES')}.`
+        : 'Tu cuenta todavía no está vinculada con Telegram.', vinculado ? 'bien' : '');
+      $('btn-tg-codigo').textContent = vinculado ? 'Vincular otro chat' : 'Conectar con Telegram';
+      $('btn-tg-desvincular').classList.toggle('oculto', !vinculado);
+    }
+
+    async function crearCodigoTelegram() {
+      const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // sin 0/O ni 1/I, que se confunden
+      const azar = crypto.getRandomValues(new Uint32Array(6));
+      const codigo = 'PERRY-' + [...azar].map((n) => letras[n % letras.length]).join('');
+      const { error } = await supabase.from('telegram_codigos').insert({ codigo });
+      if (error) { mensaje('tg-estado', 'Error: ' + error.message, 'error'); return; }
+      $('tg-codigo-valor').textContent = codigo;
+      const bot = BOT_USUARIO ? `https://t.me/${BOT_USUARIO}` : 'tu bot de Agente Perry';
+      $('tg-instrucciones').textContent = `Abre ${bot} en Telegram y escríbele: /vincular ${codigo}`;
+      $('tg-codigo').classList.remove('oculto');
+    }
+
+    async function desvincularTelegram() {
+      if (!confirm('¿Desvincular tu cuenta de Telegram? El bot dejará de responder con tus datos.')) return;
+      const { error } = await supabase.from('telegram_vinculos').delete().eq('user_id', sesion.user.id);
+      if (error) { mensaje('tg-estado', 'Error: ' + error.message, 'error'); return; }
+      cargarTelegram();
     }
 
     // ================= Login =================
@@ -1369,6 +1427,8 @@
     $('inv-archivo').onchange = elegirArchivoInv;
     $('btn-subir-inv').onclick = subirInventario;
     $('btn-borrar-ventas').onclick = borrarVentas;
+    $('btn-tg-codigo').onclick = crearCodigoTelegram;
+    $('btn-tg-desvincular').onclick = desvincularTelegram;
     $('form-inventario').onsubmit = guardarFila;
     $('btn-inv-ejemplo').onclick = crearInventarioEjemplo;
 
