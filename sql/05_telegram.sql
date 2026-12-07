@@ -46,6 +46,14 @@ create policy "telegram_vinculos: desvincular lo mio" on public.telegram_vinculo
 
 grant select, delete on public.telegram_vinculos to authenticated;
 
+-- 3. La función bot-telegram entra con la clave secreta (rol service_role). En los proyectos nuevos
+--    de Supabase ese rol no tiene permisos por defecto en las tablas creadas con SQL: sin esto, 403
+--    (42501, "permission denied"). Solo lectura en ventas e inventario: el bot no puede cambiarlos.
+grant select, insert, delete on public.telegram_codigos to service_role;
+grant select, insert, delete on public.telegram_vinculos to service_role;
+grant select on public.ventas_empresa to service_role;
+grant select on public.inventario to service_role;
+
 -- Comprobación: dos filas, las dos con RLS activada (rowsecurity = true)
 select tablename, rowsecurity from pg_tables
 where schemaname = 'public' and tablename in ('telegram_codigos', 'telegram_vinculos');

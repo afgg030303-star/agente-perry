@@ -73,7 +73,7 @@ const masSemanas = (iso: string, n: number) => {
 const fecha = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') : 'más de 1 año')
 const n0 = (x: number) => new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 }).format(x)
 const n1 = (x: number) => new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(x)
-const sinAcentos = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const sinAcentos = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 async function leerVentas(uid: string): Promise<Json[]> {
   const filas: Json[] = []
